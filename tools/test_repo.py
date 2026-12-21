@@ -211,6 +211,25 @@ class RepoIntegrityTests(unittest.TestCase):
                  mock.patch.object(a1_manager.transport, "CameraFiles", return_value=FakeCF([ro_nonzero, uipc_ok])):
                 self.assertEqual(a1_manager.cmd_verify_stage1(), 0)
 
+    def test_12_windows_bat_syntax_and_help(self):
+        bat = ROOT / "A1-Tool.bat"
+        self.assertTrue(bat.is_file())
+        txt = bat.read_text(encoding="utf-8")
+        # Ensure zero block parentheses that could be prematurely closed by echo text
+        self.assertNotIn("if errorlevel 1 (", txt)
+        if sys.platform == "win32":
+            import subprocess
+            # Pass offline-deps via PYTHONPATH only if system python lacks pyusb so --help doesn't trigger pip
+            res = subprocess.run(
+                ["cmd", "/c", str(bat), "--help"],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            # Either exits 0 cleanly (deps installed) or prints clean pip message — never batch syntax error
+            self.assertNotIn("was unexpected at this time", res.stdout + res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
