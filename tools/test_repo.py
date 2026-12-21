@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Comprehensive offline self-test suite for Sony-A1-PreCapture.
+Comprehensive offline self-test suite for Sony-A1-Plugin.
 100% offline: ZERO camera / USB hardware access. Safe under both `python -B` and `python -BO`.
 """
 from __future__ import annotations

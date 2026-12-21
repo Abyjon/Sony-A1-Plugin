@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [技术架构说明](../docs/Architecture.md)
 
-本目录包含 `Sony-A1-PreCapture` 全部原创 C 与汇编源码，按三层架构清晰组织：
+本目录包含 `Sony-A1-Plugin` 全部原创 C 与汇编源码，按三层架构清晰组织：
 
 ```text
 src/

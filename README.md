@@ -81,7 +81,7 @@
 ## 📦 仓库结构
 
 ```text
-Sony-A1-PreCapture/
+Sony-A1-Plugin/
 ├── A1-Tool.bat                  # Windows 一键启动交互式安装/管理工具
 ├── 新手指南.html                 # 离线图文向导（含浏览器卡包校验与 HUD 按键模拟）
 ├── requirements.txt             # Python USB 依赖（pyusb / libusb-package / pycryptodomex）

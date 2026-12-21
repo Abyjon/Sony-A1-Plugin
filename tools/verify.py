@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Zero-dependency offline verifier for Sony-A1-PreCapture (ILCE-1 Gen-1, Firmware 4.00).
+Zero-dependency offline verifier for Sony-A1-Plugin (ILCE-1 Gen-1, Firmware 4.00).
 
 Uses only Python 3.9+ standard library. Never accesses USB or modifies any files.
 
@@ -85,7 +85,7 @@ def check_card(root: Path) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Offline integrity checker for Sony-A1-PreCapture")
+    ap = argparse.ArgumentParser(description="Offline integrity checker for Sony-A1-Plugin")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("manifest", help="Verify all prebuilt binaries and card-files against firmware/manifest.json")
     p_card = sub.add_parser("card", help="Verify A1PLUGIN.SO + A1PLUGIN.SHA in a folder or card root (e.g. X:/)")
