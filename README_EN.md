@@ -61,7 +61,7 @@ python tools/a1_manager.py install-loader
 python tools/a1_manager.py enable-loader
 # -> Battery-pull cold boot with a blank card to verify fail-safe bypass
 
-# Step 3: Copy & verify V1.63 plugin onto your memory card (replace E: with your card drive)
+# Step 3: Copy & verify V1.64 plugin onto your memory card (replace E: with your card drive)
 python tools/a1_manager.py install-card E:/
 # -> Eject card, insert into camera, battery-pull cold boot -> Done!
 ```

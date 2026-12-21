@@ -36,14 +36,14 @@ class RepoIntegrityTests(unittest.TestCase):
 
     def test_02_card_files_and_release_zip(self):
         verify.check_card(ROOT / "card-files")
-        archive = ROOT / "release" / "Sony-A1-Plugin-v1.63.zip"
+        archive = ROOT / "release" / "Sony-A1-Plugin-v1.64.zip"
         self.assertTrue(archive.is_file())
         with zipfile.ZipFile(archive) as zf:
             self.assertIsNone(zf.testzip())
             self.assertEqual(sorted(zf.namelist()), ["A1PLUGIN.SHA", "A1PLUGIN.SO", "使用说明.txt"])
             for name in ("A1PLUGIN.SO", "A1PLUGIN.SHA"):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
-            self.assertIn("V1.63", zf.read("使用说明.txt").decode("utf-8"))
+            self.assertIn("V1.64", zf.read("使用说明.txt").decode("utf-8"))
         sha_line = (ROOT / "release" / "SHA256SUMS.txt").read_text(encoding="ascii").strip()
         expected_line = hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name
         self.assertEqual(sha_line, expected_line)
@@ -160,7 +160,7 @@ class RepoIntegrityTests(unittest.TestCase):
 
     def test_09_decode_precap_synthetic_ap_log(self):
         # Record kind=1 (BEGIN) + kind=7 (ROUND_END commit)
-        begin_body = struct.pack("<4I", decode_precap.LOG_MAGIC, 163, 500, 0)
+        begin_body = struct.pack("<4I", decode_precap.LOG_MAGIC, 164, 500, 0)
         r1 = struct.pack("<IIQ", 1, len(begin_body), 1_000_000) + begin_body
         end_body = struct.pack("<10I", 1, 1, 20, 5, 15, 15, 5, 15, 0, 0)
         r2 = struct.pack("<IIQ", 7, len(end_body), 2_000_000) + end_body

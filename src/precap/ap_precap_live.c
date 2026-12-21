@@ -618,12 +618,12 @@ enum {
     AP_WAIT_CLOSE_MS   = 30000u,
     AP_CANCEL_TMO_MS   = 8000u,
     AP_CANCEL_QUIET_MS = 30u,         /* V1.61: Tightened 60->30 ms after ev8+ev2+CP drain for snappier re-arm */
-    AP_SILENT_RETRY_MS = 200u,        /* V1.62: Auto-retry PC(8) start if stock rejected due to full buffer */
+    AP_SILENT_RETRY_MS = 350u,        /* V1.64: Auto-retry PC(8) if stock rejected due to full buffer (was 200 ms; avoids racing 250-300 ms frame-0 exposure) */
     AP_COMMIT_RETRY_MS = 150u,        /* V1.63: Faster auto-retry in ST_COMMITTING if S2 pressed while ev7==0 */
     AP_SILENT_RETRY_MAX = 25u,        /* V1.62: Up to 5 s of auto-retries while S1/S2 stays held */
-    AP_POST_COMMIT_COOLDOWN_MS = 100u,/* V1.63: Wait >=100 ms after commit ROUND_END before next PC(8) start */
-    AP_CP_SILENT_CANCEL_MS = 150u,    /* V1.62: Fast clean empty-round exit (was 800 ms + ST_WAIT_NEUTRAL!) */
-    AP_CP_SILENT_CLOSE_MS  = 300u,    /* V1.62: Fast clean exit if S2 released on empty full-buffer round */
+    AP_POST_ROUND_COOLDOWN_MS = 100u, /* V1.64: Wait >=100 ms after ANY round end (commit OR cancel) before next PC(8) start */
+    AP_CP_SILENT_CANCEL_MS = 550u,    /* V1.64: Empty-round cancel timeout (was 150 ms; must outlast 296-400 ms frame-0 exposure & gate on stock_cap_idle!) */
+    AP_CP_SILENT_CLOSE_MS  = 550u,    /* V1.64: Empty-round commit close timeout (gated on stock_cap_idle!) */
     AP_WAKE_SETTLE_TICKS = 50u,       /* 500 ms live-view settle after Suspend-to-RAM wake before CP check/reinstall */
     MPR_ADD_CAP_ID_TBL_RVA = 0x0013068cu,
 
@@ -934,7 +934,7 @@ static u32 g_s1_clean_ticks = 0u;
 static u32 g_s1_rej_logged = 0u;
 static u32 g_s1_rej_total = 0u;
 static u64 g_wait_neutral_ns = 0ull;
-static u64 g_last_commit_end_ns = 0ull;
+static u64 g_last_round_end_ns = 0ull;
 static u32 g_c3_down = 0u, g_c3_long_fired = 0u;
 static u64 g_c3_press_ns = 0ull;
 static u32 g_round_epoch = 0u;
@@ -2340,10 +2340,9 @@ static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_n
     g_s1_hold_active = 0u;
     g_s1_rearm_fast = 0u;
     g_s1_clean_ticks = 0u;
-    g_last_commit_end_ns = 0ull;
     g_s1_rej_logged = 0u;
     g_wait_neutral_ns = t_now;
-    if (is_commit) g_last_commit_end_ns = t_now;
+    g_last_round_end_ns = t_now;
     g_state = ST_WAIT_NEUTRAL;
     flush_log();
     lock_rel();
@@ -2415,7 +2414,7 @@ static void enter_suspend_pause_unlocked(u32 pexit) {
     g_s1_hold_active = 0u;
     g_s1_rearm_fast = 0u;
     g_s1_clean_ticks = 0u;
-    g_last_commit_end_ns = 0ull;
+    g_last_round_end_ns = 0ull;
     g_c3_down = 0u;
     g_c3_long_fired = 0u;
     g_wake_clean_ticks = 0u;
@@ -2428,6 +2427,16 @@ static void enter_suspend_pause_unlocked(u32 pexit) {
 
     teardown_hud_before_exit_unlocked();
     drain_free_q_unlocked();
+}
+
+static int is_stock_capture_idle(void) {
+    if (g_env.appfw_base != 0u) {
+        if (load_u8((const void *)(g_env.appfw_base + APPFW_CAP_ACTIVE_FLAG_RVA)) != 0u) return 0;
+        if (rd_prop_u32(PROP_STILL_SHOOT_STAT_RVA) != 0u) return 0;
+        if (rd_prop_u8(PROP_WAIT_FIRST_STILL_RVA) != 0u) return 0;
+    }
+    if (g_env.ssr != (u8 *)0 && g_env.ssr[SSR_OFF_WAIT_FIRST] != 0u) return 0;
+    return 1;
 }
 
 static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
@@ -2692,10 +2701,10 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                 g_s1_clean_ticks < need_ticks) {
                 return 0;
             }
-            /* V1.63: Enforce >=100 ms cooldown after a committed round ends before sending next PC(8)
-             * start, preventing stock CaptureSequence from silently dropping premature +27..54 ms starts! */
-            if (g_last_commit_end_ns != 0ull && t_now >= g_last_commit_end_ns &&
-                (t_now - g_last_commit_end_ns) < (u64)AP_POST_COMMIT_COOLDOWN_MS * 1000000ull) {
+            /* V1.64: Enforce >=100 ms cooldown after ANY round ends (commit OR cancel) before sending
+             * next PC(8) start, preventing stock CaptureSequence from colliding with in-flight teardown! */
+            if (g_last_round_end_ns != 0ull && t_now >= g_last_round_end_ns &&
+                (t_now - g_last_round_end_ns) < (u64)AP_POST_ROUND_COOLDOWN_MS * 1000000ull) {
                 return 0;
             }
 
@@ -2897,7 +2906,8 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
         }
         int done = (g_r_ev9_synced && g_r_ev2_seen && g_r_ev8_seen &&
                     wf == 0u && cp_ring_cnt == 0u && cp_draining == 0u);
-        int close_silent = (empty_commit && cp_ring_cnt == 0u && cp_draining == 0u &&
+        int close_silent = (empty_commit && is_stock_capture_idle() &&
+                            cp_ring_cnt == 0u && cp_draining == 0u &&
                             t_now >= g_r_stop_ns &&
                             (t_now - g_r_stop_ns) >= (u64)AP_CP_SILENT_CLOSE_MS * 1000000ull);
         int hard_tmo = (t_now >= g_r_stop_ns && (t_now - g_r_stop_ns) > (u64)AP_WAIT_CLOSE_MS * 1000000ull);
@@ -2967,15 +2977,15 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                         (!g_r_ev8_swallowed || g_r_bb_out_sent) && quiet_ok);
         int cp_silent = (g_r_ev7_seen == 0u && g_r_held_ev6 == 0 && g_r_held_ev1 == 0 &&
                          !g_r_ev2_seen && !g_r_ev8_seen &&
+                         is_stock_capture_idle() &&
                          cp_ring_cnt == 0u && cp_draining == 0u &&
                          t_now >= g_r_stop_ns &&
                          (t_now - g_r_stop_ns) >= (u64)AP_CP_SILENT_CANCEL_MS * 1000000ull);
         int hard_tmo = (t_now >= g_r_stop_ns && (t_now - g_r_stop_ns) > (u64)AP_CANCEL_TMO_MS * 1000000ull);
         int tmo = (!all_done && (cp_silent || hard_tmo));
         if (all_done || tmo) {
-            /* V1.62: Treat clean cp_silent (0 frames ever entered AP or CP) as clean_end so
-             * releasing S1 during a full-buffer silent start exits in 150 ms directly to ST_IDLE /
-             * seamless_rearm instead of hanging 800 ms and locking the next half-press in ST_WAIT_NEUTRAL! */
+            /* V1.64: Only treat clean cp_silent (0 frames ever entered AP or CP AND stock capture is
+             * 100% idle for >=550 ms) as clean_end — never switching CP to BYPASS while frame 0 is still exposing! */
             int clean_end = (all_done || (cp_silent && !hard_tmo)) ? 1 : 0;
             int seamless_rearm = (clean_end && g_r_pending_s1 && s1 && !s2 && g_enabled) ? 1 : 0;
             int direct_idle = (clean_end && !s2 && (g_r_pending_s1_low || !s1)) ? 1 : 0;

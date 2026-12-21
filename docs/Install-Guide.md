@@ -146,7 +146,7 @@ python tools/a1_manager.py enable-loader
   ```text
   存储卡根目录/
   ├── DCIM/
-  ├── A1PLUGIN.SO      (45,208 字节)
+  ├── A1PLUGIN.SO      (45,416 字节)
   └── A1PLUGIN.SHA     (65 字节，Unix LF)
   ```
   复制后运行 `python tools/verify.py card E:/` 或用 [`新手指南.html`](../新手指南.html) 校验通过。
