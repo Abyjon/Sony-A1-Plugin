@@ -1,0 +1,12 @@
+*.so binary
+*.SO binary
+*.SHA -text
+*.zip binary
+*.py text eol=lf
+*.md text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.S text eol=lf
+*.ld text eol=lf
+*.json text eol=lf
+*.bat text eol=crlf

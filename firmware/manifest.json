@@ -1,0 +1,111 @@
+{
+  "project": "Sony-A1-PreCapture",
+  "release_version": "1.0.0",
+  "plugin_version": "V1.63",
+  "target_model": "Sony ILCE-1 (Gen-1)",
+  "target_firmware": "4.00",
+  "device_info": {
+    "size": 517,
+    "sha256": "e44713178fad970870ead845c93abdfcf150c418de11b306da91f2d09d67c1b7"
+  },
+  "stage1_sectors": {
+    "S1": {
+      "nor_addr": "0x00200000",
+      "index": "0x200",
+      "description": "CP .rodata L2/L1 XN=0 (1 byte: 0x0D -> 0x0F at +0x4EC)",
+      "stock_md5": "260d135bda931b1b42c08115648000c0",
+      "patched_md5": "0d9afe2f877d928345bb40378a33ba04"
+    },
+    "S2": {
+      "nor_addr": "0x00517000",
+      "index": "0x517",
+      "description": "CP UIPC ReceiverTaskFunc branch hook (4 bytes at +0x000)",
+      "stock_md5": "4495cfb11496ec073bef2f10ed8b2963",
+      "patched_md5": "e092220d340d921b73ae2f4f8599e578"
+    },
+    "S3": {
+      "nor_addr": "0x01039000",
+      "index": "0x1039",
+      "description": "CP UIPC v4 RAM patch handler (844 bytes in unused .rodata zero gap)",
+      "stock_md5": "80f09313e4ae66dedb53236c40d0aa08",
+      "patched_md5": "f203c6eb2fc6070f3024ce3997a90224"
+    }
+  },
+  "artifacts": {
+    "stage1_patch": {
+      "path": "firmware/stage1/a1-stage1-patch.so",
+      "size": 47536,
+      "sha256": "115c125bff193efe647d0235c9ae7554e47483e455c7cf690a15230e668858ed"
+    },
+    "stage1_restore": {
+      "path": "firmware/stage1/a1-stage1-restore.so",
+      "size": 48000,
+      "sha256": "1c3b6b477fb32ff39118619091b03503eb49a9eab05d86840a6be64a4825d281"
+    },
+    "stage1_verify_ro": {
+      "path": "firmware/stage1/a1-stage1-verify-ro.so",
+      "size": 7552,
+      "sha256": "3ee0ed257a7d52b9983fae880f55eb2fc137414ee444bf7071caf807890d46c9"
+    },
+    "stage1_verify_uipc": {
+      "path": "firmware/stage1/a1-stage1-verify-uipc.so",
+      "size": 9408,
+      "sha256": "e394655c1c9d1f3a883ff59178f1470ed26fb43d1686299ce627a6f1fd839fd3"
+    },
+    "nor_backup_preflight": {
+      "path": "firmware/backup/a1-cp-nor-backup-preflight.so",
+      "size": 12224,
+      "sha256": "8aadebeadd8e6c19b99ae0394eee42cd8ebfa19d8b4a57c1ef879cd19cc14d35"
+    },
+    "nor_backup": {
+      "path": "firmware/backup/a1-cp-nor-backup.so",
+      "size": 10720,
+      "sha256": "73c09ca1017f4b1d3e465b87021d34ddc69b81e524dc044c6c687d8c2d8c83ce"
+    },
+    "cardload_libefence": {
+      "path": "firmware/cardload/libefence.so",
+      "size": 7880,
+      "sha256": "dbe70f5770ac5f4327c74ac3b50f1b963cac4741b6cacd969594bf35cba838ad"
+    },
+    "cardload_status": {
+      "path": "firmware/cardload/a1-cl-status.so",
+      "size": 6512,
+      "sha256": "08fa29279c31a00416da7408cc2d5026f74643232fc41aacf65191d232fd59ba"
+    },
+    "cardload_step3_place": {
+      "path": "firmware/cardload/a1-cl-step3-place.so",
+      "size": 14960,
+      "sha256": "fcf016578f7598f455205da0720a6c252daf2667d2be9e0101105a0a01452938"
+    },
+    "cardload_step4_enable": {
+      "path": "firmware/cardload/a1-cl-step4-enable.so",
+      "size": 5984,
+      "sha256": "2074207973e60585a6021b71ed136de7f3238aec5bc8e0d59fcee19db8b6875c"
+    },
+    "cardload_uninstall": {
+      "path": "firmware/cardload/a1-cl-uninstall.so",
+      "size": 4768,
+      "sha256": "f2ad69a42e4002f8ac9f78d3b93bb85ff7fe2103a2dcb0339044880e4ecd258b"
+    },
+    "precap_status": {
+      "path": "firmware/precap/a1-cp-precap-status.so",
+      "size": 6080,
+      "sha256": "4f1c31284ab273d567183dfcbf4fab6d47ad545eddd0f6d058f1754dcc48af6f"
+    },
+    "precap_uninstall": {
+      "path": "firmware/precap/a1-cp-precap-uninstall.so",
+      "size": 9536,
+      "sha256": "c0c666bdc66a59a1ea08bce94b3516687aa4d29c1f3ca6a7ada93a20f8dfc4a1"
+    },
+    "card_plugin_so": {
+      "path": "card-files/A1PLUGIN.SO",
+      "size": 45208,
+      "sha256": "1df1a7160994615b5133a62cab0d7667d266619a37077a54533216e56cd9dda1"
+    },
+    "card_plugin_sha": {
+      "path": "card-files/A1PLUGIN.SHA",
+      "size": 65,
+      "sha256": "0bd66812f7515eb50bae9161f693ebc10e96d9e64f789c995f6aa98065e6dcf0"
+    }
+  }
+}

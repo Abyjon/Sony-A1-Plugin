@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
+<title>Sony α1 (ILCE-1 4.00) · 预拍摄与视频眼部 AF 新手指南</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.75 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;margin:0;color:#1f2937;background:#eef2f6}
+main{margin:auto;max-width:900px;padding:28px 16px 72px}
+header,section{border-radius:14px;padding:clamp(18px,4vw,30px);margin-bottom:16px;background:#fff;box-shadow:0 2px 10px rgba(15,23,42,.05)}
+header{background:linear-gradient(135deg,#13202d,#1e3448);color:#fff;border-top:5px solid #ff8c2b}
+small{letter-spacing:.08em;color:#ffc478;display:block;margin-bottom:4px}
+h1,h2,h3{line-height:1.35;margin:8px 0 12px}
+h1{font-size:28px}h2{font-size:21px;color:#0f2940}h3{font-size:17px;color:#1e3a52}
+nav{margin-top:14px;display:flex;flex-wrap:wrap;gap:12px}
+nav a{color:#ffd08a;text-decoration:none;font-weight:600;border-bottom:1px dashed rgba(255,208,138,.45)}
+nav a:hover{color:#fff;border-bottom-color:#fff}
+label{display:block;cursor:pointer;padding:6px 0}
+input[type=checkbox]{width:17px;height:17px;vertical-align:middle;accent-color:#156254;margin-right:6px}
+button,select{font:inherit;max-width:100%;padding:8px 14px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#173748;cursor:pointer}
+button{background:#155e50;color:#fff;border:none;margin:4px 6px 4px 0}
+button:hover{background:#0f4c40}
+img{display:block;max-width:100%;margin:14px 0;border-radius:8px}
+.tip,.warn,output{display:block;padding:13px 16px;border-radius:10px;margin:12px 0}
+.tip{background:#eef8f5;border-left:4px solid #156254}
+.warn{background:#fff3dd;border-left:4px solid #e07b16}
+output{background:#f1f5f9;border-left:4px solid #64748b}
+output.ok{background:#e1f6ea;border-left-color:#15803d;color:#14532d;font-weight:600}
+output.bad{background:#fee2e2;border-left-color:#dc2626;color:#7f1d1d;font-weight:600}
+code,pre{font-family:Consolas,"SFMono-Regular",monospace;font-size:14px}
+code{background:#f1f5f9;padding:2px 6px;border-radius:5px;overflow-wrap:anywhere}
+pre{background:#14212e;color:#e2e8f0;padding:14px 16px;border-radius:10px;overflow-x:auto;line-height:1.55}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:13px;font-weight:600;background:#e0f2fe;color:#075985;margin-right:6px}
+.step-tag{display:inline-block;background:#155e50;color:#fff;font-size:12px;padding:2px 8px;border-radius:6px;margin-right:8px;vertical-align:middle}
+section[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>SONY ILCE-1（第一代 α1）· 官方 4.00 固件 · 插件 V1.63</small>
+  <h1>30 fps 预拍摄 &amp; 视频动物/鸟眼 AF 新手指南</h1>
+  <p>面向<strong>原厂 ILCE-1 4.00 相机</strong>的纯本地离线向导页：勾选核对每一步安装进度、浏览器本地校验卡包 SHA-256、模拟练习 C 键 5 档 HUD。本网页不联网、不访问相机。</p>
+  <nav>
+    <a href="#prep">1. 机型核对</a>
+    <a href="#install">2. 机身安装顺序</a>
+    <a href="#card">3. 拷卡与校验</a>
+    <a href="#practice">4. 快捷键模拟</a>
+    <a href="#uninstall">5. 停用与还原原厂</a>
+  </nav>
+</header>
+
+<section id="prep">
+  <h2>第一步：核对机型与固件版本</h2>
+  <p>开机进入 <code>MENU → 设置 → 设置选项 → 版本</code>，确认<strong>机身</strong>为 <strong>4.00</strong>（注意不是镜头版本）。</p>
+  <label for="bodyState">请选择你手头相机的当前状态：</label>
+  <select id="bodyState">
+    <option value="">— 请选择机身状态 —</option>
+    <option value="stock400">原厂 Sony ILCE-1（一代），官方固件 4.00（绝大多数新用户选此项）</option>
+    <option value="installed">已完成 Stage 1 + 加载器安装，只需拷卡 / 更新插件</option>
+    <option value="other">α1 II（ILCE-1M2）、其他机型或非 4.00 固件</option>
+  </select>
+  <div id="advice" class="tip">请选择上方机身状态，页面会自动展示你需要的操作步骤。</div>
+</section>
+
+<section id="install" hidden>
+  <h2>第二步：从原厂 4.00 一次性安装底座与加载器</h2>
+  <div class="warn"><strong>安全提醒：</strong>开始前请确保电池电量 ≥ 50%、数据线直连主板 USB 口，并在相机设好 <code>MENU → 设置 → USB → USB连接模式 → 大容量存储</code>。Windows 首次连接请按 <code>docs/Install-Guide.md</code> 用 Zadig 为相机和 <code>054C:0336</code> 安装 WinUSB 驱动。</div>
+  <p>Windows 用户可直接双击本仓库根目录的 <code>A1-Tool.bat</code> 打开中文交互菜单，按顺序勾完以下几步：</p>
+  <label><input type="checkbox"><span class="step-tag">准备</span>运行 <code>status</code>（菜单选 2），确认显示 <code>ILCE-1 (Gen-1) Official Firmware 4.00</code> 与两项 <code>STOCK</code>。</label>
+  <label><input type="checkbox"><span class="step-tag">可选</span>运行 <code>backup-nor</code>（选 4）→ 等 35 秒 → 拔电池冷启 → 运行 <code>fetch-nor-backup</code>（选 5），把原厂 18 MiB NOR 备份存在本地 <code>backups/</code>。</label>
+  <label><input type="checkbox"><span class="step-tag">Step 1</span>运行 <code>install-stage1</code>（选 6）输入 <code>YES</code>。<strong>紧盯机身存取灯：闪烁期间严禁拔电池！</strong>等指示灯由闪烁转为<strong>彻底熄灭</strong>后再等 3 秒，拔线并<strong>拔插电池冷启</strong>。</label>
+  <label><input type="checkbox"><span class="step-tag">验证</span>重连 USB 运行 <code>verify-stage1</code>（选 7），确认输出 <code>STATUS=STAGE1_PATCH_COMPLETE</code> 与 <code>PASS</code>。</label>
+  <label><input type="checkbox"><span class="step-tag">Step 2a</span>运行 <code>install-loader</code>（选 8）放置 <code>/usr/tool/libefence.so</code>，确认 <code>/usr</code> 挂回只读 <code>ro</code> → 拔线<strong>拔插电池冷启</strong>确认正常开机。</label>
+  <label><input type="checkbox"><span class="step-tag">Step 2b</span>重连 USB 运行 <code>enable-loader</code>（选 9）启用单进程卡载引导器 → 先插一张空卡<strong>拔插电池冷启</strong>确认无插件也能正常开机。</label>
+</section>
+
+<section id="card" hidden>
+  <h2>第三步：复制插件到存储卡并本地校验</h2>
+  <p>将 CFexpress Type A（或 SD）卡插入电脑读卡器（无需给相机插 USB）：</p>
+  <label><input type="checkbox">运行 <code>A1-Tool.bat</code> 选 <strong>10</strong>（自动复制并校验），或手动把 <code>card-files/</code> 里的 <code>A1PLUGIN.SO</code> 与 <code>A1PLUGIN.SHA</code> 直接复制到存储卡根目录（与 <code>DCIM</code> 同级）。</label>
+  <label><input type="checkbox">确认卡根目录没有 <code>A1PLUGIN.OFF</code> 或 <code>PRECAP.OFF</code>，也不要用记事本打开修改 <code>.SHA</code>。</label>
+  <h3>浏览器一键离线校验（SHA-256）</h3>
+  <p>点击下方按钮，打开<strong>存储卡根目录</strong>，按住 <code>Ctrl</code> 同时选中 <code>A1PLUGIN.SO</code> 和 <code>A1PLUGIN.SHA</code>：</p>
+  <input id="files" type="file" multiple aria-label="选择卡上的 A1PLUGIN.SO 和 A1PLUGIN.SHA">
+  <output id="result" aria-live="polite">尚未校验。仅在本地浏览器计算 SHA-256，不会上传任何数据。</output>
+  <label><input type="checkbox">看到「通过」后安全弹出存储卡，插入关机状态的相机，<strong>拔插电池冷启一次</strong>即大功告成！</label>
+</section>
+
+<section id="practice">
+  <h2>第四步：相机设置 &amp; 快捷键模拟练习</h2>
+  <p>首次拍摄请在照片模式下设好：<span class="badge">驱动：连拍 Hi+</span><span class="badge">快门类型：电子快门</span><span class="badge">自动检视：关</span><span class="badge">静止影像自定键：把 C1–C4 中一个设为「未设置」</span>（按 <code>C1→C2→C3→C4</code> 顺位自动绑定第一个未设置的键）。</p>
+  <p>下方交互按钮与相机屏幕显示逻辑完全一致，点一点提前熟悉手感：</p>
+  <img id="hud" src="images/precap-500.svg" alt="预拍默认 0.5 秒">
+  <div>
+    <button id="short" type="button">模拟短按（切档）</button>
+    <button id="long" type="button">模拟长按 1 秒（开关）</button>
+    <button id="reset" type="button">恢复默认 0.5s</button>
+  </div>
+  <p id="meaning" aria-live="polite">默认开启，保留最近 0.5 秒（30 fps 约 15 张）。短按切至下一档，长按关闭。</p>
+  <div class="tip"><strong>视频动物 / 鸟眼 AF：</strong>切到视频模式，在原厂菜单 <code>MENU → 对焦 → 人脸/眼部AF → 脸/眼摄体检测</code> 直接选「人」「动物」或「鸟类」即可生效，支持待机、录制与开关机保活。</div>
+</section>
+
+<section id="uninstall">
+  <h2>第五步：停用与 100% 还原纯原厂</h2>
+  <ul>
+    <li><strong>临时关预拍（照片）</strong>：待机时松开快门，长按绑定的 C 键约 1 秒出现 <code>PRECAP OFF</code>（不影响视频眼部 AF）。</li>
+    <li><strong>临时停用整套插件</strong>：用 <code>A1-Tool.bat</code> 选 <strong>12</strong>（或在卡根目录建 0 字节 <code>A1PLUGIN.OFF</code>，注意不要带 <code>.txt</code>），拔插电池冷启即可按纯原厂启动。</li>
+    <li><strong>100% 彻底还原纯原厂 4.00</strong>：取出卡包后连上 USB，在 <code>A1-Tool.bat</code> 先选 <strong>15</strong>（<code>uninstall-loader</code> 卸载卡端加载器），再选 <strong>16</strong>（<code>restore-stage1</code> 还原 3 个 NOR 扇区，等存取灯灭后冷启），最后选 <strong>2</strong>（<code>status</code>）确认两项均恢复 <code>STOCK</code>！</li>
+  </ul>
+</section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const adviceMap = {
+  stock400: '原厂 4.00 路线：请按顺序完成下方「第二步（机身安装）」和「第三步（拷卡与校验）」。全程只需做一次！',
+  installed: '机身底座与加载器已就绪：直接跳到下方「第三步（拷卡与校验）」复制 V1.63 插件即可。',
+  other: '不兼容！本项目严格仅限第一代 ILCE-1 官方 4.00 固件，请勿在其他机型或版本上尝试。',
+  '': '请选择上方机身状态，页面会自动展示你需要的操作步骤。'
+};
+el('bodyState').onchange = e => {
+  const v = e.target.value;
+  el('advice').textContent = adviceMap[v] || adviceMap[''];
+  el('advice').className = v === 'other' ? 'warn' : 'tip';
+  el('install').hidden = v !== 'stock400';
+  el('card').hidden = !(v === 'stock400' || v === 'installed');
+};
+
+const expected = '1df1a7160994615b5133a62cab0d7667d266619a37077a54533216e56cd9dda1';
+async function inspect(files) {
+  const find = name => files.find(f => f.name.toUpperCase() === name);
+  if (find('A1PLUGIN.OFF') || find('PRECAP.OFF')) {
+    return '检测到禁用标记（A1PLUGIN.OFF / PRECAP.OFF）：插卡冷启将会跳过加载。如需启用请先移除该文件。';
+  }
+  const so = find('A1PLUGIN.SO');
+  const sha = find('A1PLUGIN.SHA');
+  if (!so || !sha || files.length !== 2) {
+    return '请同时且只选中 A1PLUGIN.SO 和 A1PLUGIN.SHA 两个文件。';
+  }
+  if (so.size !== 45208 || sha.size !== 65) {
+    return '文件大小不符：V1.63 原包应为 A1PLUGIN.SO (45,208 字节) 和 A1PLUGIN.SHA (65 字节)。';
+  }
+  const hash = Array.from(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', await so.arrayBuffer())),
+    x => x.toString(16).padStart(2, '0')
+  ).join('');
+  if (hash !== expected) {
+    return '校验失败：A1PLUGIN.SO 的 SHA-256 与 V1.63 不一致，请重新下载原包。';
+  }
+  const shaText = String.fromCharCode(...new Uint8Array(await sha.arrayBuffer()));
+  if (shaText !== expected + '\n') {
+    return '校验失败：A1PLUGIN.SHA 内容或换行符被修改（必须为 64 位小写哈希 + Unix LF），请勿用记事本编辑。';
+  }
+  return '通过：A1PLUGIN.SO 与 A1PLUGIN.SHA 完全匹配 V1.63！安全弹出存储卡并插卡拔电池冷启即可。';
+}
+
+let seq = 0;
+el('files').onchange = async e => {
+  const id = ++seq;
+  const out = el('result');
+  out.className = '';
+  out.textContent = '正在计算 SHA-256…';
+  try {
+    const msg = await inspect([...e.target.files]);
+    if (id === seq) {
+      out.textContent = msg;
+      out.className = msg.startsWith('通过') ? 'ok' : 'bad';
+    }
+  } catch {
+    if (id === seq) {
+      out.textContent = '浏览器读取失败，请改用命令行 python tools/verify.py card E:/ 校验。';
+      out.className = 'bad';
+    }
+  }
+  e.target.value = '';
+};
+
+const times = [100, 300, 500, 700, 1000];
+let index = 2;
+let on = true;
+function draw() {
+  const ms = on ? times[index] : 0;
+  el('hud').src = 'images/precap-' + ms + '.svg';
+  const label = on
+    ? '预拍开启，保留最近 ' + (ms / 1000).toFixed(1) + ' 秒（30 fps 约 ' + Math.round(ms * 30 / 1000) + ' 张）。短按切档，长按关闭。'
+    : '预拍已关闭（PRECAP OFF）。短按仍显示 OFF，再次长按 1 秒恢复开启。';
+  el('meaning').textContent = label;
+  el('hud').alt = label;
+}
+el('short').onclick = () => { if (on) index = (index + 1) % 5; draw(); };
+el('long').onclick = () => { on = !on; draw(); };
+el('reset').onclick = () => { on = true; index = 2; draw(); };
+</script>
+</body>
+</html>

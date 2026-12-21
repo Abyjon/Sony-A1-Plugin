@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.pyo
+sessions/
+backups/
+hardware-sessions/
+*.log
+*.ARW
+*.MP4
+*.HIF
+*.JPG
+admin-report.txt
+check.json
+.env
+preview.exe

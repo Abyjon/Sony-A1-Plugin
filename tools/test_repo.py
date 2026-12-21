@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""
+Comprehensive offline self-test suite for Sony-A1-PreCapture.
+100% offline: ZERO camera / USB hardware access. Safe under both `python -B` and `python -BO`.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import py_compile
+import re
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+TOOLS_DIR = Path(__file__).resolve().parent
+ROOT = TOOLS_DIR.parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import a1_manager
+import a1_transport
+import decode_precap
+import verify
+
+
+class RepoIntegrityTests(unittest.TestCase):
+    def test_01_manifest_all_artifacts_match(self):
+        count = verify.check_manifest()
+        self.assertEqual(count, 15)
+
+    def test_02_card_files_and_release_zip(self):
+        verify.check_card(ROOT / "card-files")
+        archive = ROOT / "release" / "Sony-A1-Plugin-v1.63.zip"
+        self.assertTrue(archive.is_file())
+        with zipfile.ZipFile(archive) as zf:
+            self.assertIsNone(zf.testzip())
+            self.assertEqual(sorted(zf.namelist()), ["A1PLUGIN.SHA", "A1PLUGIN.SO", "使用说明.txt"])
+            for name in ("A1PLUGIN.SO", "A1PLUGIN.SHA"):
+                self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
+            self.assertIn("V1.63", zf.read("使用说明.txt").decode("utf-8"))
+        sha_line = (ROOT / "release" / "SHA256SUMS.txt").read_text(encoding="ascii").strip()
+        expected_line = hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name
+        self.assertEqual(sha_line, expected_line)
+
+    def test_03_card_install_verify_toggle_and_corrupt_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            drv = Path(tmp)
+            self.assertEqual(a1_manager.cmd_install_card(str(drv)), 0)
+            self.assertEqual(a1_manager.cmd_verify_card(str(drv)), 0)
+
+            # Toggle disable -> verify must fail -> re-enable -> verify must pass
+            self.assertEqual(a1_manager.cmd_toggle_card_off(str(drv), disable=True), 0)
+            self.assertTrue((drv / "A1PLUGIN.OFF").is_file())
+            self.assertEqual((drv / "A1PLUGIN.OFF").stat().st_size, 0)
+            with self.assertRaises(ValueError):
+                verify.check_card(drv)
+
+            self.assertEqual(a1_manager.cmd_toggle_card_off(str(drv), disable=False), 0)
+            self.assertFalse((drv / "A1PLUGIN.OFF").exists())
+            verify.check_card(drv)
+
+            # Flip 1 bit in SO -> must fail
+            so_p = drv / "A1PLUGIN.SO"
+            b = bytearray(so_p.read_bytes())
+            b[128] ^= 0x01
+            so_p.write_bytes(b)
+            with self.assertRaises(ValueError):
+                verify.check_card(drv)
+
+    def test_04_py_compile_all_python_files(self):
+        py_files = [p for p in (ROOT / "tools").rglob("*.py")]
+        self.assertGreaterEqual(len(py_files), 20)
+        for p in py_files:
+            py_compile.compile(str(p), doraise=True)
+
+    def test_05_all_markdown_links_and_cleanliness(self):
+        md_files = list(ROOT.rglob("*.md"))
+        self.assertGreaterEqual(len(md_files), 10)
+        internal_leak = re.compile(r"\b7\.(4\d\d|5\d\d)\b")
+        for doc in md_files:
+            text = doc.read_text(encoding="utf-8")
+            self.assertIsNone(internal_leak.search(text), f"Internal session ref leaked in {doc}")
+            for link in re.findall(r"\]\(([^)]+)\)", text):
+                if link.startswith(("http://", "https://", "mailto:")):
+                    continue
+                target, _, _anchor = link.partition("#")
+                dest = (doc.parent / target).resolve() if target else doc
+                self.assertTrue(
+                    dest.is_relative_to(ROOT) and dest.exists(),
+                    f"Broken link in {doc.relative_to(ROOT)}: {link}",
+                )
+
+    def test_06_no_proprietary_dumps_or_private_sessions(self):
+        forbidden = [
+            "cpapp-b.bin",
+            "nor_full_64m.bin",
+            "nor_full_18m.bin",
+            "sector_blobs.h",
+            "BODYDATA.DAT",
+        ]
+        all_names = {p.name for p in ROOT.rglob("*") if p.is_file()}
+        for bad in forbidden:
+            self.assertNotIn(bad, all_names, f"Forbidden file present in repo: {bad}")
+        self.assertFalse((ROOT / "hardware-sessions").exists())
+
+    def test_07_transport_preflight_and_allowlist_enforcement(self):
+        class FakeCam:
+            def __init__(self, device_info: bytes):
+                self.files = {a1_transport.DEVICE_INFO: device_info}
+                self.selected = None
+
+            def _sendAdjustControlPacket(self, _a, code, data):
+                if code == 0x400F:
+                    self.selected = data[1:]
+                    return (0).to_bytes(4, "little")
+                if code == 0x4011:
+                    if self.selected not in self.files:
+                        return a1_transport.NO_FILE.to_bytes(4, "little")
+                    return (0).to_bytes(4, "little") + self.files[self.selected]
+                return (0).to_bytes(4, "little")
+
+        # Non-4.00 DeviceInfo must be rejected
+        bad_cam = FakeCam(b"<DeviceInfo>ILCE-1M2</DeviceInfo>")
+        cf = a1_transport.CameraFiles(bad_cam, readable=set(), deletable=set())
+        with self.assertRaises(RuntimeError):
+            cf.preflight_ilce1_400()
+
+        # Path outside allowlist must be rejected
+        with self.assertRaises(ValueError):
+            cf.select(b"../../etc/shadow")
+
+    def test_08_manager_cli_parser_and_mock_status(self):
+        ap = a1_manager.build_parser()
+        for argv in (
+            ["usb-check"],
+            ["status"],
+            ["backup-nor"],
+            ["fetch-nor-backup"],
+            ["install-stage1", "--yes-i-accept-flash-risk"],
+            ["verify-stage1"],
+            ["install-loader", "--yes-i-accept-flash-risk"],
+            ["enable-loader", "--yes-i-accept-flash-risk"],
+            ["install-card", "E:"],
+            ["verify-card", "E:/"],
+            ["disable-card", "E:"],
+            ["enable-card", "E:"],
+            ["fetch-log"],
+            ["uninstall-loader", "--yes-i-accept-flash-risk"],
+            ["restore-stage1", "--yes-i-accept-flash-risk"],
+            ["cleanup"],
+        ):
+            parsed = ap.parse_args(argv)
+            self.assertEqual(parsed.cmd, argv[0])
+
+    def test_09_decode_precap_synthetic_ap_log(self):
+        # Record kind=1 (BEGIN) + kind=7 (ROUND_END commit)
+        begin_body = struct.pack("<4I", decode_precap.LOG_MAGIC, 163, 500, 0)
+        r1 = struct.pack("<IIQ", 1, len(begin_body), 1_000_000) + begin_body
+        end_body = struct.pack("<10I", 1, 1, 20, 5, 15, 15, 5, 15, 0, 0)
+        r2 = struct.pack("<IIQ", 7, len(end_body), 2_000_000) + end_body
+        dec = decode_precap.decode_ap_log_bytes(r1 + r2)
+        self.assertEqual(len(dec["records"]), 2)
+        self.assertTrue(dec["records"][0]["magic_ok"])
+        self.assertEqual(dec["records"][1]["cp_committed"], 15)
+
+    def test_10_html_guide_integrity(self):
+        html = (ROOT / "新手指南.html").read_text(encoding="utf-8")
+        manifest = verify.load_manifest()
+        self.assertIn(manifest["artifacts"]["card_plugin_so"]["sha256"], html)
+        for dom_id in ("bodyState", "advice", "install", "card", "files", "result", "hud", "short", "long", "reset", "meaning"):
+            self.assertIn(f'id="{dom_id}"', html)
+        for ms in (0, 100, 300, 500, 700, 1000):
+            self.assertTrue((ROOT / "images" / f"precap-{ms}.svg").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
