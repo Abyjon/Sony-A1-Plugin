@@ -54,8 +54,10 @@
 ```bash
 python tools/a1_manager.py uninstall-loader
 ```
-- 工具会严格先删除 `/setting/mode/dmode` 与 `/setting/mode/preload` 并 `sync()`，确认启动引用彻底解除后，再删除 `/usr/tool/libefence.so` 并将 `/usr` 挂回只读 `ro`。
-- 看到 **`VERDICT=UNINSTALLED_100PCT_STOCK`** 且 `/usr` 挂载为 `ro` 即表示加载器已彻底清除！
+- 工具会严格先删除 `/setting/mode/dmode` 与 `/setting/mode/preload` 并 `sync()`，确认启动引用彻底解除后，再删除 `/usr/tool/libefence.so` 并同步目录。
+- **看到以下两种输出均属正常**：
+  - `VERDICT=UNINSTALLED_100PCT_STOCK`：已彻底删除且 `/usr` 已当场挂回只读 `ro`。
+  - `REMOUNT_RO_RC=-16`（`-EBUSY`）：因为当前正在运行的 `im.elf` 仍在内存中映射着刚删掉的 `libefence.so`，Linux 暂时无法把 `/usr` 挂回只读，文件实际上已经删除并 `fsync`/`sync` 落盘；此时按提示**拔插电池冷启一次**，再运行 `status` 确认加载器为 `STOCK` 且 `/usr` 挂载为 `ro` 即可继续第 2 步！
 
 ### 第 2 步：还原 Stage 1 的 3 个 CP OSPI NOR 扇区
 在 `A1-Tool.bat` 选 **`16`**，或运行：

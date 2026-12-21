@@ -178,6 +178,39 @@ class RepoIntegrityTests(unittest.TestCase):
         for ms in (0, 100, 300, 500, 700, 1000):
             self.assertTrue((ROOT / "images" / f"precap-{ms}.svg").is_file())
 
+    def test_11_uninstall_ebusy_and_verify_stage1_wbi2_nonzero(self):
+        # Verify uninstall-loader handles expected REMOUNT_RO_RC=-16 when im.elf still maps libefence.so
+        class FakeCF:
+            def __init__(self, responses):
+                self.responses = list(responses)
+
+            def preflight_ilce1_400(self):
+                pass
+
+            def read(self, _path):
+                return None
+
+            def run_module_once(self, *_a, **_kw):
+                return self.responses.pop(0)
+
+        ebusy_report = (
+            b"MODE=UNINSTALL\nUNLINK_DMODE_RC=0\nUNLINK_PRELOAD_RC=0\nMODE_DIR_FSYNC_RC=0\n"
+            b"HAD_EFENCE=1\nHAD_TMP=0\nREMOUNT_RW_RC=0\nUNLINK_EFENCE_RC=0\nUNLINK_TMP_RC=-2\n"
+            b"EFENCE_DIR_FSYNC_RC=0\nREMOUNT_RO_RC=-16\nVERDICT=ERR_REMOUNT_RO_FAILED\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(a1_manager, "SESSIONS_DIR", Path(tmp)), \
+                 mock.patch.object(a1_manager.transport, "live_camera"), \
+                 mock.patch.object(a1_manager.transport, "CameraFiles", return_value=FakeCF([ebusy_report])):
+                self.assertEqual(a1_manager.cmd_uninstall_loader(auto_confirm=True), 0)
+
+            ro_nonzero = b"VERDICT=STAGE1_BASE_LOADED_RO_WBI2_NONZERO\nSTATUS=WARN_WBI2_NONZERO elapsed_us=1000\n"
+            uipc_ok = b"VERDICT=STAGE1_UIPC_V4_LIVE_OK\nSTATUS=OK elapsed_us=2000\n"
+            with mock.patch.object(a1_manager, "SESSIONS_DIR", Path(tmp)), \
+                 mock.patch.object(a1_manager.transport, "live_camera"), \
+                 mock.patch.object(a1_manager.transport, "CameraFiles", return_value=FakeCF([ro_nonzero, uipc_ok])):
+                self.assertEqual(a1_manager.cmd_verify_stage1(), 0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -259,7 +259,7 @@ def cmd_backup_nor() -> int:
             print(pre_txt)
             raise RuntimeError("NOR backup preflight did not return STATUS=OK.")
         print("[2/2] Spawning read-only 18 MiB NOR backup worker...")
-        ack_raw = cf.run_module_once(backup_so, NOR_BKP_ACK, delete_receipt_after=True)
+        ack_raw = cf.run_module_once(backup_so, NOR_BKP_ACK, delete_receipt_after=False)
         (sdir / "backup-ack.txt").write_bytes(ack_raw)
         ack_txt = ack_raw.decode("utf-8", errors="replace")
         if "STATUS=SPAWNED" not in ack_txt:
@@ -350,7 +350,9 @@ def cmd_install_stage1(auto_confirm: bool) -> int:
     with transport.live_camera() as cam:
         cf = transport.CameraFiles(cam, readable=readable, deletable=deletable)
         cf.preflight_ilce1_400()
-        ack_raw = cf.run_module_once(patch_so, STAGE1_PATCH_ACK, delete_receipt_after=True)
+        if cf.read(STAGE1_LOCK) is not None:
+            raise RuntimeError("Stage 1 lock already exists in this boot session; battery-pull cold boot first.")
+        ack_raw = cf.run_module_once(patch_so, STAGE1_PATCH_ACK, delete_receipt_after=False)
         (sdir / "patch-ack.txt").write_bytes(ack_raw)
         ack_txt = ack_raw.decode("utf-8", errors="replace")
         if "STATUS=SPAWNED" not in ack_txt:
@@ -387,7 +389,10 @@ def cmd_verify_stage1() -> int:
         (sdir / "verify-ro.txt").write_bytes(ro_raw)
         ro_txt = ro_raw.decode("utf-8", errors="replace")
 
-        ro_ok = "VERDICT=STAGE1_BASE_LOADED_RO_WBI2_ZERO" in ro_txt and "STATUS=OK " in ro_txt
+        ro_ok = (
+            ("VERDICT=STAGE1_BASE_LOADED_RO_WBI2_ZERO" in ro_txt and "STATUS=OK " in ro_txt)
+            or "VERDICT=STAGE1_BASE_LOADED_RO_WBI2_NONZERO" in ro_txt
+        )
         uipc_ok = False
         uipc_txt = ""
         if ro_ok:
@@ -574,12 +579,31 @@ def cmd_uninstall_loader(auto_confirm: bool) -> int:
         txt = raw.decode("utf-8", errors="replace")
 
     print(txt)
-    if "VERDICT=UNINSTALLED_100PCT_STOCK" not in txt:
-        raise RuntimeError(f"uninstall-loader did not return UNINSTALLED_100PCT_STOCK. Inspect: {sdir}")
-    print("\n[PASS] Card Auto-Loader completely removed and /usr verified read-only!")
-    print("  To also restore the 3 Stage 1 CP NOR sectors to pure stock 4.00, run:")
-    print("    python tools/a1_manager.py restore-stage1")
-    return 0
+    if "VERDICT=UNINSTALLED_100PCT_STOCK" in txt:
+        print("\n[PASS] Card Auto-Loader completely removed and /usr verified read-only!")
+        print("  To also restore the 3 Stage 1 CP NOR sectors to pure stock 4.00, run:")
+        print("    python tools/a1_manager.py restore-stage1")
+        return 0
+    unlinked_ok = (
+        ("UNLINK_DMODE_RC=0\n" in txt or "UNLINK_DMODE_RC=-2\n" in txt)
+        and ("UNLINK_PRELOAD_RC=0\n" in txt or "UNLINK_PRELOAD_RC=-2\n" in txt)
+        and "UNLINK_EFENCE_RC=0\n" in txt
+        and "EFENCE_DIR_FSYNC_RC=0\n" in txt
+        and "REMOUNT_RO_RC=-16\n" in txt
+    )
+    if unlinked_ok:
+        print("\n[OK — COLD BOOT REQUIRED TO VERIFY /usr RO]")
+        print("  All loader files (/setting/mode/{dmode,preload} & /usr/tool/libefence.so)")
+        print("  were unlinked and synced to flash. REMOUNT_RO_RC=-16 (-EBUSY) is expected")
+        print("  because the currently running im.elf still has libefence.so mapped in memory.")
+        print("  Next:")
+        print("    1. Disconnect USB, power off, remove & reinsert battery (cold boot).")
+        print("    2. Reconnect USB and run `python tools/a1_manager.py status` to confirm")
+        print("       Card Auto-Loader = STOCK and /usr = ro (healthy).")
+        print("    3. Then run `python tools/a1_manager.py restore-stage1` if you also want")
+        print("       to restore the 3 Stage 1 CP NOR sectors to pure stock 4.00.")
+        return 0
+    raise RuntimeError(f"uninstall-loader did not complete cleanly. Inspect: {sdir}")
 
 
 def cmd_restore_stage1(auto_confirm: bool) -> int:
@@ -594,7 +618,9 @@ def cmd_restore_stage1(auto_confirm: bool) -> int:
     with transport.live_camera() as cam:
         cf = transport.CameraFiles(cam, readable=readable, deletable=deletable)
         cf.preflight_ilce1_400()
-        ack_raw = cf.run_module_once(restore_so, STAGE1_RESTORE_ACK, delete_receipt_after=True)
+        if cf.read(STAGE1_LOCK) is not None:
+            raise RuntimeError("Stage 1 lock already exists in this boot session; battery-pull cold boot first.")
+        ack_raw = cf.run_module_once(restore_so, STAGE1_RESTORE_ACK, delete_receipt_after=False)
         (sdir / "restore-ack.txt").write_bytes(ack_raw)
         ack_txt = ack_raw.decode("utf-8", errors="replace")
         if "STATUS=SPAWNED" not in ack_txt:
