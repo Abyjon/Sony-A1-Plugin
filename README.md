@@ -62,6 +62,53 @@
   ```
 - **想先看图文操作或练习按键？** 双击打开 **[`新手指南.html`](新手指南.html)**（纯本地离线网页，支持浏览器直接校验卡文件 SHA-256 与模拟 C 键切档）。
 
+### 🤖 使用 AI Agent 陪你一步步安装（推荐新手）
+
+如果你使用 Antigravity、Claude Code、Codex、Cursor 或 Gemini CLI 等 AI 编程助手，展开下方提示词直接发给它，AI 会自动帮你校验文件、排查 Zadig 驱动并在每个安全检查点停下来陪你完成安装（**不会私自写闪存**）：
+
+<details>
+<summary>点击展开 · 复制给 AI Agent 的中文安装引导提示词</summary>
+
+````markdown
+请帮我按官方仓库流程，把我的 **Sony α1 第一代（ILCE-1，官方固件 4.00，当前纯原厂状态）** 安装 **Sony-A1-Plugin**（30 fps 全格式预拍摄 + 视频动物/鸟眼 AF）。
+
+仓库地址：https://github.com/Abyjon/Sony-A1-Plugin
+
+请你全程作为我的安全安装向导，严格遵守以下规则：
+
+### 铁律（禁止违反）
+1. **严格核对机型与版本**：先让我确认机身是第一代 ILCE-1 且 `MENU → 设置 → 设置选项 → 版本` 机身版本为 `4.00`、电量 ≥ 50%、USB 连接模式已设为「大容量存储（Mass Storage）」。若不是 ILCE-1 一代 4.00，立即停止。
+2. **绝不私自写闪存**：凡涉及写入相机闪存的步骤（`install-stage1`、`install-loader`、`enable-loader`、`uninstall-loader`、`restore-stage1`），**严禁擅自加 `--yes-i-accept-flash-risk` 跳过确认**；每次执行前必须先向我说明这一步会改什么、等我明确回复“同意执行”后再运行。
+3. **绝不修改二进制或跳过校验**：不得改动 `firmware/`、`card-files/` 中的任何 `.so`/`.SHA` 文件，不得绕过 `DeviceInfo.xml` 校验或 `firmware/manifest.json` 哈希校验。
+4. **遇错立刻停机保日志**：任何步骤若报错、校验不通过或机身存取灯常亮，立刻停止后续写入，保留 `sessions/` 下的原始回执帮我排查，切勿盲目重试。
+
+### 请按以下阶段一步一步带我操作（每做完一步停下来等我确认）
+- **阶段 0：拉取仓库与本地自检**
+  1. 克隆或进入 `Sony-A1-Plugin` 目录，先通读 `README.md` 和 `docs/Install-Guide.md`。
+  2. 运行 `python -B tools/verify.py manifest` 确认 15 件文件哈希全部 `PASS`。
+  3. 检查 Python 3.9+ 及依赖（`pip install -r requirements.txt` 或直接用 `.\A1-Tool.bat`）。
+- **阶段 1：USB 驱动配置与只读体检**
+  1. 指导我开机连 USB，运行 `python -B tools/a1_manager.py status`（Windows 可用 `.\A1-Tool.bat status`）。
+  2. 若 Windows 报无法打开设备或 `054c:0336 did not become ready`，根据报错里的精确 USB ID 指导我用 Zadig 安装 `WinUSB` 驱动，直到 `status` 成功输出 `Sony ILCE-1 (Gen-1) Official Firmware 4.00`、`Stage 1: STOCK 4.00`、`Card Auto-Loader: STOCK`、`/usr: ro (healthy)`。
+- **阶段 2（可选推荐）：只读备份 18 MiB CP NOR**
+  1. 问我是否先做原厂 NOR 备份；如同意，依次带我跑 `backup-nor` → 等约 35 秒拔插电池冷启 → `fetch-nor-backup` 确认 3 个扇区均为 `MATCH`。
+- **阶段 3：安装 Stage 1 CP 底座（3 扇区 NOR）**
+  1. 经我明确确认后执行 `install-stage1`。
+  2. 明确提醒我盯紧机身存取灯：**闪烁期间绝不能拔电池**；等指示灯**由闪烁转为彻底熄灭**后再等 3 秒，拔线并**拔插电池冷启**。
+  3. 我冷启重连 USB 后，运行 `verify-stage1`，确认 `STAGE1_PATCH_COMPLETE` 与 5 探针 `PASS` 才进入下一阶段。
+- **阶段 4：分两步安装卡端自动加载器**
+  1. 经我确认后运行 `install-loader` → 核对 `STEP3_LIBEFENCE_PLACED_RO_VERIFIED` 且 `/usr` 为 `ro` → 让我拔线**拔插电池冷启**确认正常开机。
+  2. 重连 USB，经我确认后运行 `enable-loader` → 核对 `STEP4_BOOTIN_3P_ENABLED` → 让我插一张**空白卡拔插电池冷启**验证无插件退路正常。
+- **阶段 5：写卡与首拍设置**
+  1. 让我把存储卡插读卡器并告知盘符，运行 `python -B tools/a1_manager.py install-card <盘符>` 自动复制并校验 `A1PLUGIN.SO` + `A1PLUGIN.SHA`。
+  2. 提醒我安全弹出存储卡、插入相机并**拔插电池冷启一次**。
+  3. 根据 `docs/Usage-Guide.md` 列出必改的 4 项拍照设置（连拍 `Hi+`、电子快门、自动检视关、把 `C1–C4` 中一个设为「未设置」）和视频动物/鸟眼 AF 菜单位置，陪我做完 30 秒取消/提交首拍验证。
+
+请先从「阶段 0」开始，先检查我的电脑环境并问我确认机身版本和电量。
+````
+
+</details>
+
 ---
 
 ## 📚 完整文档导航

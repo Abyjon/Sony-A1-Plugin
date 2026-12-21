@@ -85,6 +85,42 @@ python tools/a1_manager.py status
 
 ---
 
+## 🤖 Guided Installation with an AI Agent
+
+If you use an AI coding assistant (Antigravity, Claude Code, Codex, Cursor, Gemini CLI, etc.), copy and paste the prompt below so the agent checks files, troubleshoots Zadig/USB drivers, and walks you safely through every checkpoint (**never flashing without your explicit approval**):
+
+<details>
+<summary>Click to expand · Copy-pasteable AI Agent install prompt</summary>
+
+````markdown
+Help me install **Sony-A1-Plugin** (30 fps Pre-Capture & native Movie Animal/Bird Eye AF) onto my **stock Sony Alpha 1 (ILCE-1 Gen-1, Official Firmware 4.00)** using the repository:
+https://github.com/Abyjon/Sony-A1-Plugin
+
+Act as my step-by-step guided installer and strictly follow these safety rules:
+
+### Hard Safety Rules
+1. **Strict Model/Firmware Gate**: First ask me to verify the camera is an original **ILCE-1 (Gen-1)** on **Official Firmware 4.00** (`MENU → Setup → Setup Option → Version`), battery ≥ 50%, and `USB Connection Mode = Mass Storage`. Stop immediately if it is any other model or firmware.
+2. **Never Auto-Flash Silently**: Before ANY camera-writing command (`install-stage1`, `install-loader`, `enable-loader`, `uninstall-loader`, `restore-stage1`), explain what it modifies and wait for my explicit confirmation. Never pass `--yes-i-accept-flash-risk` without my explicit approval for that step.
+3. **Never Modify Binaries or Bypass Checks**: Do not alter any `.so`/`.SHA` files in `firmware/` or `card-files/`, and never bypass `DeviceInfo.xml` or `firmware/manifest.json` SHA-256 verification.
+4. **Fail-Closed Diagnostics**: If any command fails, reports an unexpected verdict, or the camera access LED stays solid ON, STOP immediately, preserve the logs in `sessions/`, and diagnose instead of retrying blindly.
+
+### Step-by-Step Workflow (pause after each stage for my confirmation)
+1. **Stage 0 — Setup & Offline Check**: Clone/open `Sony-A1-Plugin`, read `README_EN.md` and `docs/Install-Guide.md`, run `python -B tools/verify.py manifest` (confirm 15/15 PASS), and install `requirements.txt` (or use `A1-Tool.bat` on Windows).
+2. **Stage 1 — USB Driver & Read-Only Status**: Guide me through running `python -B tools/a1_manager.py status`. On Windows, if opening the device or `054c:0336` fails, guide me through binding **WinUSB** via Zadig for the exact USB ID shown until `status` reports `Sony ILCE-1 (Gen-1) Official Firmware 4.00`, `Stage 1: STOCK 4.00`, `Card Auto-Loader: STOCK`, and `/usr: ro (healthy)`.
+3. **Stage 2 (Optional, Recommended) — Read-Only 18 MiB NOR Backup**: Ask if I want to run `backup-nor` → wait ~35s → battery-pull cold boot → `fetch-nor-backup` and confirm all 3 sectors `MATCH`.
+4. **Stage 3 — Stage 1 CP Base (3 OSPI NOR Sectors)**: After my confirmation, run `install-stage1`. Remind me to watch the access LED: **NEVER remove the battery while blinking**; wait until the LED turns **OFF** + 3 seconds, unplug USB, battery-pull cold boot, reconnect USB, and run `verify-stage1` until it prints `PASS`.
+5. **Stage 4 — Card Auto-Loader (2-Step with Cold Boots)**:
+   - Run `install-loader` → confirm `/usr` is `ro` → battery-pull cold boot to confirm normal startup.
+   - Reconnect USB, run `enable-loader` → battery-pull cold boot with a blank card to verify fail-safe bypass.
+6. **Stage 5 — Memory Card & First Test**: Ask for my card reader drive letter, run `python -B tools/a1_manager.py install-card <DRIVE>`, guide me to safely eject and battery-pull cold boot with the card inserted, then give me the shooting checklist (Continuous `Hi+`, Electronic Shutter, Auto Review Off, one unassigned `C1–C4` key, and Movie Subject Detection menu) for a quick cancel/commit test.
+
+Start with Stage 0 now: check my environment and ask me to confirm my camera model, firmware 4.00, and battery level.
+````
+
+</details>
+
+---
+
 ## 📄 License & Credits
 
 Licensed under **[GNU GPL v3.0](LICENSE)**. See [NOTICE.md](NOTICE.md) for disclaimers and third-party attributions (`Sony-PMCA-RE`, `pyusb`, `libusb`).
