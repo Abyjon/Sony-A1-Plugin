@@ -132,8 +132,8 @@ Sony-A1-Plugin/
 ├── A1-Tool.bat                  # Windows 一键启动交互式安装/管理工具
 ├── 新手指南.html                 # 离线图文向导（含浏览器卡包校验与 HUD 按键模拟）
 ├── requirements.txt             # Python USB 依赖（pyusb / libusb-package / pycryptodomex）
-├── card-files/                  # 直接复制到存储卡根目录的插件文件（V1.67）
-│   ├── A1PLUGIN.SO              # 预拍摄 + 视频眼部 AF 合体插件（46,808 B）
+├── card-files/                  # 直接复制到存储卡根目录的插件文件（V1.69）
+│   ├── A1PLUGIN.SO              # 预拍摄 + 视频眼部 AF 合体插件（49,656 B）
 │   └── A1PLUGIN.SHA             # SHA-256 校验文件（65 B, Unix LF）
 ├── firmware/                    # 经真机验证的机身安装/备份/卸载模块与完整 SHA-256 清单
 │   ├── manifest.json            # 全部 15 个二进制文件的字节数与 SHA-256 校验清单

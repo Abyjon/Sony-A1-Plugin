@@ -632,6 +632,11 @@ enum {
     AP_POST_ROUND_COOLDOWN_MS = 100u, /* V1.64: Wait >=100 ms after ANY round end (commit OR cancel) before next PC(8) start */
     AP_CP_SILENT_CANCEL_MS = 550u,    /* V1.64: Empty-round cancel timeout (was 150 ms; must outlast 296-400 ms frame-0 exposure & gate on stock_cap_idle!) */
     AP_CP_SILENT_CLOSE_MS  = 550u,    /* V1.64: Empty-round commit close timeout (gated on stock_cap_idle!) */
+    AP_RUNAWAY_IDLE_WD_MS  = 350u,    /* V1.68: Runaway PC(8) watchdog in ST_IDLE/ST_WAIT_NEUTRAL when !s1&&!s2 && !stock_idle */
+    AP_RUNAWAY_DRAIN_WD_MS = 1000u,   /* V1.68: Runaway PC(8) watchdog in ST_WAIT_CLOSE/ST_CANCEL_DRAINING (past 600 ms slow frame 0) */
+    AP_RUNAWAY_EV7_ARM_MS  = 200u,    /* V1.68: Snapshot ev7_seen 200 ms after stop; >=2 new frames while !s1&&!s2 triggers immediate stop */
+    AP_RUNAWAY_WD_PERIOD_MS = 250u,   /* V1.68: Rate-limit idempotent watchdog send_ap_cp_capture(0) pulses */
+    AP_RUNAWAY_WD_MAX      = 12u,     /* V1.68: Max consecutive watchdog stop pulses per non-idle episode */
     AP_WAKE_SETTLE_TICKS = 50u,       /* 500 ms live-view settle after Suspend-to-RAM wake before CP check/reinstall */
     MPR_ADD_CAP_ID_TBL_RVA = 0x0013068cu,
 
@@ -943,6 +948,12 @@ static u32 g_s1_rej_logged = 0u;
 static u32 g_s1_rej_total = 0u;
 static u64 g_wait_neutral_ns = 0ull;
 static u64 g_last_round_end_ns = 0ull;
+static u32 g_pc_sent = 0u;            /* V1.68: Exact CP slot[8].active latch mirror (set on start, cleared ONLY on end) */
+static u32 g_pc_ever_sent = 0u;       /* V1.68: True once plugin has sent PC(8) start since boot/resume */
+static u64 g_wd_release_ns = 0ull;    /* V1.68: Continuous !s1&&!s2&&!stock_idle start timestamp */
+static u64 g_wd_last_stop_ns = 0ull;  /* V1.68: Last watchdog send_ap_cp_capture(0) timestamp */
+static u32 g_wd_stop_cnt = 0u;        /* V1.68: Consecutive watchdog pulses in current episode */
+static u32 g_cp_fault_latched = 0u;   /* V1.69: Latched if CP enters CP_ST_FAULT_FROZEN -> auto-disable */
 static u32 g_c3_down = 0u, g_c3_long_fired = 0u;
 static u64 g_c3_press_ns = 0ull;
 static u32 g_round_epoch = 0u;
@@ -982,6 +993,11 @@ static u32 g_hud_route_tilt    = 0u;
 
 /* Per-round AP SSR coordination state */
 static u32   g_r_pc_active = 0u;
+static u32   g_r_need_pc_stop = 0u;   /* V1.68: Set by hook_ev2 so monitor immediately calls send_ap_cp_capture(0) */
+static u32   g_r_need_cp_cancel = 0u; /* V1.68: Set by hook_ev2 / abort so monitor immediately sends CP_CMD_CANCEL */
+static u32   g_r_need_cp_commit = 0u; /* V1.69: Retry count remaining if CP_CMD_COMMIT UIPC send failed */
+static u32   g_r_wd_ev7_armed = 0u;   /* V1.68: 1 once ev7_seen snapshot captured AP_RUNAWAY_EV7_ARM_MS after stop */
+static u32   g_r_wd_ev7_snap = 0u;    /* V1.68: ev7_seen snapshot after stop to detect ongoing continuous shooting */
 static u32   g_r_win_ms = PRECAP_DEFAULT_WIN_MS;
 static u32   g_r_pending_s1 = 0u, g_r_pending_s1_low = 0u;
 static u64   g_r_pending_s1_ts = 0ull;
@@ -994,7 +1010,8 @@ static u32   g_r_tag_ring[AP_EV7_RING_CAP];
 static u32   g_r_tag_cnt = 0u;
 static u32   g_r_ev6_fwd = 0u, g_r_ev9_synced = 0u;
 static u32   g_r_sync_flushing = 0u, g_r_defer_ev9_cnt = 0u;
-static void *g_r_defer_ev9[16];
+static void *g_r_defer_ev9[AP_EV7_RING_CAP];       /* V1.69: Expanded 16 -> 256 (matching AP_EV7_RING_CAP) */
+static void *g_r_defer_ev9_drain[AP_EV7_RING_CAP]; /* V1.69: Monitor-thread drain buffer (0 stack growth) */
 static u32   g_r_ev7_seen = 0u, g_r_ev7_pruned = 0u, g_r_ev7_sync_drop = 0u;
 static u32   g_r_ev9_seen = 0u, g_r_ev10_seen = 0u;
 static u32   g_r_ev2_seen = 0u, g_r_ev8_seen = 0u, g_r_ev8_swallowed = 0u, g_r_bb_out_sent = 0u;
@@ -1827,8 +1844,24 @@ static void send_ap_cp_capture(int start) {
     u32 seq = g_env.next_seq_id ? g_env.next_seq_id() : 0u;
     u32 in_3[3] = { seq, 3u /* CAM_S2_TRIGGER_PC */, acq };
     u32 out_st = 0xffffffffu;
-    if (start && g_env.set_cap_start) g_env.set_cap_start(in_3, &out_st);
-    else if (!start && g_env.set_cap_end) g_env.set_cap_end(in_3, &out_st);
+    if (start && g_env.set_cap_start) {
+        g_pc_sent = 1u;
+        g_pc_ever_sent = 1u;
+        g_env.set_cap_start(in_3, &out_st);
+        if (out_st != 0u) {
+            lock_acq();
+            log_err(213u, (i64)((1ull << 32) | (u64)out_st));
+            lock_rel();
+        }
+    } else if (!start && g_env.set_cap_end) {
+        g_env.set_cap_end(in_3, &out_st);
+        g_pc_sent = 0u;
+        if (out_st != 0u) {
+            lock_acq();
+            log_err(213u, (i64)((u64)out_st));
+            lock_rel();
+        }
+    }
 }
 
 static u32 send_ap_cp_bb_out(u32 *out_seq) {
@@ -1964,9 +1997,9 @@ static void hook_ev9(void *ssr, void *payload) {
     }
 
     ++g_r_ev9_seen;
-    /* V1.66: If monitor thread is mid-way through unlocked Early CP-Ctrl Sync forwarding
-     * (orig_ev6/ev1/ev7/ev2/ev8), defer any concurrent ev9 by ~0.1 ms so it NEVER overtakes ev6/ev7! */
-    if (g_r_sync_flushing && g_r_defer_ev9_cnt < 16u) {
+    /* V1.66/V1.69: If monitor thread is mid-way through unlocked Early CP-Ctrl Sync forwarding
+     * (orig_ev6/ev1/ev7/ev2/ev8), defer any concurrent ev9 (up to 256) so it NEVER overtakes ev6/ev7! */
+    if (g_r_sync_flushing && g_r_defer_ev9_cnt < AP_EV7_RING_CAP) {
         g_r_defer_ev9[g_r_defer_ev9_cnt++] = payload;
         lock_rel();
         return;
@@ -2224,11 +2257,10 @@ static int try_early_cp_commit_sync_unlocked(void) {
 
     /* Drain any concurrent ev9 that arrived during the ~0.1 ms unlocked forward window */
     for (;;) {
-        void *def_ev9[16];
         u32 def_n = 0u;
         lock_acq();
         def_n = g_r_defer_ev9_cnt;
-        for (u32 i = 0u; i < def_n; ++i) def_ev9[i] = g_r_defer_ev9[i];
+        for (u32 i = 0u; i < def_n; ++i) g_r_defer_ev9_drain[i] = g_r_defer_ev9[i];
         g_r_defer_ev9_cnt = 0u;
         if (def_n == 0u) {
             g_r_sync_flushing = 0u;
@@ -2237,7 +2269,7 @@ static int try_early_cp_commit_sync_unlocked(void) {
         }
         lock_rel();
         for (u32 i = 0u; i < def_n; ++i) {
-            if (fn9) fn9(ssr, def_ev9[i]);
+            if (fn9) fn9(ssr, g_r_defer_ev9_drain[i]);
         }
     }
     return 1;
@@ -2250,7 +2282,11 @@ static void hook_ev2(void *ssr, void *payload) {
 
     if ((g_state == ST_ROLLING || g_state == ST_CANCEL_DRAINING) && !g_r_ev6_fwd) {
         if (g_state == ST_ROLLING) {
-            g_r_pc_active = 0u;
+            /* V1.68: NEVER silently clear g_r_pc_active here! CP slot[8].active stays 1 until
+             * AP explicitly sends 0x4039 (send_ap_cp_capture(0)). Flag monitor thread to emit
+             * CP_CMD_CANCEL + send_ap_cp_capture(0) on the very next 10 ms tick! */
+            g_r_need_pc_stop = 1u;
+            g_r_need_cp_cancel = 1u;
             g_state = ST_CANCEL_DRAINING;
             g_r_stop_ns = clock_ns(CLOCK_MONOTONIC);
             g_r_pending_s1 = 0u;
@@ -2367,6 +2403,11 @@ static void restore_ssr_hooks_locked(void) {
 
 static void reset_round_locked(void) {
     g_r_pc_active = 0u;
+    g_r_need_pc_stop = 0u;
+    g_r_need_cp_cancel = 0u;
+    g_r_need_cp_commit = 0u;
+    g_r_wd_ev7_armed = 0u;
+    g_r_wd_ev7_snap = 0u;
     g_r_pending_s1 = g_r_pending_s1_low = 0u;
     g_r_pending_s1_ts = 0ull;
     g_r_held_ev6 = g_r_held_ev1 = g_r_held_ev2 = g_r_held_ev8 = 0;
@@ -2430,7 +2471,10 @@ static u32 check_standby_guards(int *out_usb_active, u32 *out_power_exit) {
     u32 fmt = rd_prop_u32(PROP_STILL_FMT_RVA);
     if (fmt > 4u) rej |= (1u << 12);
     if (rd_prop_u32(PROP_AUTO_REV_SET_RVA) != 3u) rej |= (1u << 13);
-    if (rd_prop_u32(PROP_STILL_SHOOT_STAT_RVA) != 0u || rd_prop_u8(PROP_WAIT_FIRST_STILL_RVA) != 0u) rej |= (1u << 14);
+    if (rd_prop_u32(PROP_STILL_SHOOT_STAT_RVA) != 0u ||
+        rd_prop_u8(PROP_WAIT_FIRST_STILL_RVA) != 0u ||
+        load_u8((const void *)(g_env.appfw_base + APPFW_CAP_ACTIVE_FLAG_RVA)) != 0u) rej |= (1u << 14);
+    if (g_cp_fault_latched) rej |= (1u << 15);
     return rej;
 }
 
@@ -2474,20 +2518,42 @@ static void maybe_log_s1_block_unlocked(u32 sub, u32 rej) {
     lock_rel();
 }
 
+static void ensure_pc_stopped_unlocked(void) {
+    int need = 0;
+    lock_acq();
+    if (g_r_pc_active || g_r_need_pc_stop || g_pc_sent) {
+        g_r_pc_active = 0u;
+        g_r_need_pc_stop = 0u;
+        need = 1;
+    }
+    lock_rel();
+    if (need) send_ap_cp_capture(0);
+}
+
 static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_now) {
+    /* V1.68: Unconditionally guarantee CP slot[8].active is cleared BEFORE switching CP to BYPASS! */
+    ensure_pc_stopped_unlocked();
+
     u8 ctrl_snap[256];
     memset(ctrl_snap, 0, sizeof(ctrl_snap));
     (void)read_cp_ro(PRECAP_CTRL_VA, ctrl_snap, 256u);
+    u32 cp_state     = load_le32(ctrl_snap + 0x24u);
     u32 cp_evicted   = load_le32(ctrl_snap + 0x44u);
     u32 cp_committed = load_le32(ctrl_snap + 0x48u);
     u32 cp_ring_rem  = load_le32(ctrl_snap + 0x34u);
     u32 cp_errs      = load_le32(ctrl_snap + 0x88u);
+    u32 cp_last_err  = load_le32(ctrl_snap + 0x8Cu);
 
     (void)cp_send_cmd(CP_CMD_BYPASS, PRECAP_MAX_K, g_round_epoch,
                       PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
                                             g_target_win_ms));
 
     lock_acq();
+    if (cp_state == CP_ST_FAULT_FROZEN && !g_cp_fault_latched) {
+        g_cp_fault_latched = 1u;
+        g_enabled = 0u;
+        log_err(211u, (i64)(((u64)cp_errs << 32) | (u64)cp_last_err));
+    }
     restore_ssr_hooks_locked();
     /* Free any residual held payloads on abnormal/timeout round end */
     queue_free_locked(g_r_held_ev6); g_r_held_ev6 = 0;
@@ -2533,6 +2599,7 @@ static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_n
 }
 
 static void finalize_and_uninstall(u32 reason) {
+    ensure_pc_stopped_unlocked();
     teardown_hud_before_exit_unlocked();
     set_audio_mute_unlocked(0, 0u);
     lock_acq();
@@ -2583,6 +2650,7 @@ static void finalize_and_uninstall(u32 reason) {
  * power-switch OFF NEVER touches PCIe/CP while upm.ko is shutting down CP. Identical to live-proven
  * M4 v5m: only tears down AP HUD .got.plt and sleeps in ST_SUSPENDED until wake! */
 static void enter_suspend_pause_unlocked(u32 pexit) {
+    ensure_pc_stopped_unlocked();
     set_audio_mute_unlocked(0, 0u);
     lock_acq();
     restore_ssr_hooks_locked();
@@ -2614,6 +2682,71 @@ static int is_stock_capture_idle(void) {
     return 1;
 }
 
+static int read_key_idx(i32 idx);
+
+/* V1.68: Idempotent Runaway PC(8) Watchdog.
+ * Disassembly of ILCE-1 4.00 cpapp-b.bin (0x003cfdd8 / 0x009d3238) proved that CP slot[8].active
+ * (PC(8)) is completely independent of physical shutter S2 (slot[1]) and 0x4039 (send_ap_cp_capture(0))
+ * is 100% idempotent with zero side effects on slot[1]. If BOTH shutter stages are released (!s1&&!s2)
+ * while the camera is still actively shooting after the plugin used PC(8), automatically pulse
+ * send_ap_cp_capture(0) so runaway continuous shooting can NEVER deadlock! */
+static void runaway_pc_watchdog_unlocked(int s1, int s2, u64 t_now) {
+    if (!g_pc_ever_sent) return;
+    if (g_state != ST_IDLE && g_state != ST_WAIT_NEUTRAL &&
+        g_state != ST_WAIT_CLOSE && g_state != ST_CANCEL_DRAINING) {
+        g_wd_release_ns = 0ull;
+        g_wd_stop_cnt = 0u;
+        return;
+    }
+    int idle_now = is_stock_capture_idle();
+    if (s1 || s2 || idle_now) {
+        g_wd_release_ns = 0ull;
+        g_wd_stop_cnt = 0u;
+        return;
+    }
+
+    int trigger = 0;
+    if (g_state == ST_IDLE || g_state == ST_WAIT_NEUTRAL) {
+        if (g_wd_release_ns == 0ull) g_wd_release_ns = t_now;
+        if (t_now >= g_wd_release_ns &&
+            (t_now - g_wd_release_ns) >= (u64)AP_RUNAWAY_IDLE_WD_MS * 1000000ull) {
+            trigger = 1;
+        }
+    } else {
+        /* ST_WAIT_CLOSE or ST_CANCEL_DRAINING with !s1 && !s2 && !idle_now */
+        if (g_wd_release_ns == 0ull) g_wd_release_ns = t_now;
+        if (t_now >= g_r_stop_ns &&
+            (t_now - g_r_stop_ns) >= (u64)AP_RUNAWAY_EV7_ARM_MS * 1000000ull) {
+            if (!g_r_wd_ev7_armed) {
+                g_r_wd_ev7_armed = 1u;
+                g_r_wd_ev7_snap = g_r_ev7_seen;
+            } else if (g_r_ev7_seen >= g_r_wd_ev7_snap + 2u) {
+                /* >=2 brand-new frames streamed in >200 ms after stop -> unmistakable runaway PC(8)! */
+                trigger = 2;
+            }
+        }
+        if (!trigger && t_now >= g_wd_release_ns &&
+            (t_now - g_wd_release_ns) >= (u64)AP_RUNAWAY_DRAIN_WD_MS * 1000000ull) {
+            trigger = 3;
+        }
+    }
+
+    if (trigger && g_wd_stop_cnt < AP_RUNAWAY_WD_MAX &&
+        (g_wd_last_stop_ns == 0ull ||
+         (t_now >= g_wd_last_stop_ns &&
+          (t_now - g_wd_last_stop_ns) >= (u64)AP_RUNAWAY_WD_PERIOD_MS * 1000000ull))) {
+        g_wd_last_stop_ns = t_now;
+        ++g_wd_stop_cnt;
+        send_ap_cp_capture(0);
+        lock_acq();
+        g_r_pc_active = 0u;
+        g_r_need_pc_stop = 0u;
+        log_err(210u, (i64)(((u32)(g_state & 0xFu) << 16) | ((u32)(trigger & 0xFu) << 8) | (g_wd_stop_cnt & 0xFFu)));
+        flush_log();
+        lock_rel();
+    }
+}
+
 static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
     drain_free_q_unlocked();
     if (g_state == ST_DONE) return 1;
@@ -2621,6 +2754,9 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
     lock_acq();
     hud_drain_evts_locked();
     lock_rel();
+
+    /* V1.68: Runaway PC(8) watchdog runs every tick on all non-recording states */
+    runaway_pc_watchdog_unlocked(s1, s2, t_now);
 
     /* Phase B v1.5.1 Suspend-to-RAM survival state (ZERO AP hooks, ZERO HUD hook, ZERO DMM/mmap!).
      * On power-switch ON wake: waits for live-view standby to settle, probes CP (handles BOTH
@@ -2670,6 +2806,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                     } else {
                         /* Case B: CP cold-reloaded from NOR during suspend -> cleanly reinstall! */
                         g_cp_installed = 0u;
+                        g_cp_fault_latched = 0u;
                         int irc = cp_engine_install(g_target_win_ms);
                         if (irc == 0) {
                             write_cp_status_snapshot_unlocked();
@@ -2921,20 +3058,58 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             }
 
             /* Switch CP to time-window HOLD mode BEFORE starting PC(8) burst! */
-            if (!cp_dma_setup() ||
+            u32 cp_st_pre = 0u;
+            int dma_ok = cp_dma_setup();
+            int cp_frozen = (dma_ok && read_cp_u32(PRECAP_CTRL_VA + 0x24u, &cp_st_pre) &&
+                             cp_st_pre == CP_ST_FAULT_FROZEN) ? 1 : 0;
+            if (!dma_ok || cp_frozen ||
                 cp_send_cmd(CP_CMD_HOLD, PRECAP_MAX_K, g_round_epoch,
                             PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
                                                   g_r_win_ms)) != 0) {
                 cp_dma_teardown();
                 set_audio_mute_unlocked(0, 0u);
                 lock_acq();
-                log_err(201u, (i64)g_round_epoch);
+                if (cp_frozen) {
+                    g_cp_fault_latched = 1u;
+                    g_enabled = 0u;
+                    log_err(211u, (i64)g_round_epoch);
+                } else {
+                    log_err(201u, (i64)g_round_epoch);
+                }
                 restore_ssr_hooks_locked();
+                g_r_pc_active = 0u;
                 g_state = ST_WAIT_NEUTRAL;
+                flush_log();
                 lock_rel();
                 return 0;
             }
-            send_ap_cp_capture(1);
+            /* V1.68: Re-verify state & live shutter keys right before firing PC(8) start!
+             * Prevents leaking slot[8].active=1 if hook_ev2/hook_ev9 moved g_state out of ST_ROLLING
+             * OR user released S1 / slammed S2 during the 1-5 ms CP_CMD_HOLD setup window! */
+            int live_s1 = g_test_mode ? s1 : read_key_idx(g_env.idx_s1);
+            int live_s2 = g_test_mode ? s2 : read_key_idx(g_env.idx_s2);
+            int can_fire = 0;
+            int abort_cancel = 0;
+            lock_acq();
+            if (g_state == ST_ROLLING && g_r_pc_active && live_s1 && !live_s2) {
+                can_fire = 1;
+            } else if (g_state == ST_ROLLING) {
+                g_r_pc_active = 0u;
+                g_state = ST_CANCEL_DRAINING;
+                g_r_stop_ns = t_now;
+                g_r_pending_s1 = 0u;
+                g_r_pending_s1_low = (!live_s1 && !live_s2) ? 1u : 0u;
+                g_r_pending_s1_ts = 0ull;
+                abort_cancel = 1;
+            }
+            lock_rel();
+            if (can_fire) {
+                send_ap_cp_capture(1);
+            } else if (abort_cancel) {
+                (void)cp_send_cmd(CP_CMD_CANCEL, PRECAP_MAX_K, g_round_epoch,
+                                  PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
+                                                        g_r_win_ms));
+            }
             return 0;
         } else {
             g_s1_hold_active = 0u;
@@ -2947,14 +3122,45 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
 
     if (g_state == ST_ROLLING) {
         maybe_refill_capid_unlocked(0);
+        /* V1.69: Immediately abort & stop PC(8) if power-off/suspend or USB replug arrives
+         * while user is still holding S1 half-pressed — never linger in ST_ROLLING! */
+        {
+            u32 p_off_r = rd_prop_u32(PROP_POWER_OFF_RVA);
+            u32 p_sus_r = rd_prop_u32(PROP_SUSPENDING_RVA);
+            u32 usb_r = (rd_prop_u32_idx(PROP_USB_ACTIVE_FN_RVA, 0u) != 0u ||
+                         rd_prop_u32_idx(PROP_USB_ACTIVE_FN_RVA, 1u) != 0u) ? 1u : 0u;
+            if (p_off_r || p_sus_r || (usb_r && g_usb_seen_unplugged)) {
+                lock_acq();
+                int need_stop = (g_r_pc_active || g_pc_sent) ? 1 : 0;
+                g_r_pc_active = 0u;
+                g_state = ST_CANCEL_DRAINING;
+                g_r_stop_ns = t_now;
+                g_r_pending_s1 = 0u;
+                g_r_pending_s1_low = 0u;
+                g_r_pending_s1_ts = 0ull;
+                lock_rel();
+                (void)cp_send_cmd(CP_CMD_CANCEL, PRECAP_MAX_K, g_round_epoch,
+                                  PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
+                                                        g_r_win_ms));
+                if (need_stop) send_ap_cp_capture(0);
+                return 0;
+            }
+        }
         if (s2) {
             /* Full-press S2: switch CP to COMMIT (flushes retained frames to Gate 7 + passthrough) */
             lock_acq();
             g_state = ST_COMMITTING;
             lock_rel();
-            (void)cp_send_cmd(CP_CMD_COMMIT, PRECAP_MAX_K, g_round_epoch,
-                              PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
-                                                    g_r_win_ms));
+            u32 cflags = PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
+                                               g_r_win_ms);
+            int crc = cp_send_cmd(CP_CMD_COMMIT, PRECAP_MAX_K, g_round_epoch, cflags);
+            if (crc != 0) crc = cp_send_cmd(CP_CMD_COMMIT, PRECAP_MAX_K, g_round_epoch, cflags);
+            if (crc != 0) {
+                lock_acq();
+                g_r_need_cp_commit = 5u;
+                log_err(212u, (i64)g_round_epoch);
+                lock_rel();
+            }
             set_audio_mute_unlocked(0, 0u);
             return 0;
         }
@@ -2993,15 +3199,33 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             u32 rej_tmp = check_standby_guards(&usb_tmp, &pexit_tmp);
             if (cp_ring_cnt == 0u && rej_tmp == 0u && !usb_tmp && pexit_tmp == 0u &&
                 is_stock_capture_idle()) {
-                g_r_last_start_ns = t_now;
-                ++g_r_start_retries;
-                send_ap_cp_capture(1);
+                int live_s1 = g_test_mode ? s1 : read_key_idx(g_env.idx_s1);
+                int live_s2 = g_test_mode ? s2 : read_key_idx(g_env.idx_s2);
+                int ok_retry = 0;
+                lock_acq();
+                if (g_state == ST_ROLLING && g_r_pc_active && g_r_ev7_seen == 0u &&
+                    !g_r_ev2_seen && !g_r_ev8_seen && live_s1 && !live_s2) {
+                    g_r_last_start_ns = t_now;
+                    ++g_r_start_retries;
+                    ok_retry = 1;
+                }
+                lock_rel();
+                if (ok_retry) send_ap_cp_capture(1);
             }
         }
         return 0;
     }
 
     if (g_state == ST_COMMITTING) {
+        if (g_r_need_cp_commit > 0u) {
+            u32 cflags = PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
+                                               g_r_win_ms);
+            if (cp_send_cmd(CP_CMD_COMMIT, PRECAP_MAX_K, g_round_epoch, cflags) == 0) {
+                g_r_need_cp_commit = 0u;
+            } else {
+                --g_r_need_cp_commit;
+            }
+        }
         if (!s2) {
             lock_acq();
             int need_stop = (int)g_r_pc_active;
@@ -3038,21 +3262,36 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             u32 rej_tmp = check_standby_guards(&usb_tmp, &pexit_tmp);
             if (cp_ring_cnt == 0u && rej_tmp == 0u && !usb_tmp && pexit_tmp == 0u &&
                 is_stock_capture_idle()) {
-                g_r_last_start_ns = t_now;
-                ++g_r_start_retries;
-                send_ap_cp_capture(1);
+                int live_s2 = g_test_mode ? s2 : read_key_idx(g_env.idx_s2);
+                int ok_retry = 0;
+                lock_acq();
+                if (g_state == ST_COMMITTING && g_r_pc_active && g_r_ev7_seen == 0u &&
+                    !g_r_ev2_seen && !g_r_ev8_seen && live_s2) {
+                    g_r_last_start_ns = t_now;
+                    ++g_r_start_retries;
+                    ok_retry = 1;
+                }
+                lock_rel();
+                if (ok_retry) send_ap_cp_capture(1);
             }
         }
         return 0;
     }
 
     if (g_state == ST_WAIT_CLOSE) {
-        if (g_r_pc_active && !s1 && !s2) {
-            lock_acq();
-            int need_stop = (int)g_r_pc_active;
-            g_r_pc_active = 0u;
-            lock_rel();
-            if (need_stop) send_ap_cp_capture(0);
+        if (g_r_need_cp_commit > 0u) {
+            u32 cflags = PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
+                                               g_r_win_ms);
+            if (cp_send_cmd(CP_CMD_COMMIT, PRECAP_MAX_K, g_round_epoch, cflags) == 0) {
+                g_r_need_cp_commit = 0u;
+            } else {
+                --g_r_need_cp_commit;
+            }
+        }
+        /* V1.68: Whenever S2 is released (!s2), immediately stop PC(8) — even if S1 is still held
+         * (closes hook_ev9 fail-safe ST_ROLLING -> ST_WAIT_CLOSE slot[8].active leak)! */
+        if ((g_r_pc_active || g_pc_sent) && !s2) {
+            ensure_pc_stopped_unlocked();
         }
         /* V1.61: Latch BOTH half-release (S2->S1 kept held) AND full release -> rapid re-press! */
         if (!s1 && !s2) {
@@ -3115,6 +3354,23 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
     }
 
     if (g_state == ST_CANCEL_DRAINING) {
+        /* V1.68: Drain any pending CP_CMD_CANCEL / PC(8) stop (e.g. flagged by hook_ev2 on SSR thread)! */
+        int need_cp_cancel = 0;
+        lock_acq();
+        if (g_r_need_cp_cancel) {
+            g_r_need_cp_cancel = 0u;
+            need_cp_cancel = 1;
+        }
+        lock_rel();
+        if (need_cp_cancel) {
+            (void)cp_send_cmd(CP_CMD_CANCEL, PRECAP_MAX_K, g_round_epoch,
+                              PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
+                                                    g_r_win_ms));
+        }
+        if (g_r_need_pc_stop || g_r_pc_active || g_pc_sent) {
+            ensure_pc_stopped_unlocked();
+        }
+
         /* M4 v5i/v5m PENDING_S1: latch rapid S1 re-press during cancel drain so
          * the user NEVER has to release & re-press S1 again when rapidly tapping S1! */
         if (!s1 && !s2) {
@@ -3162,9 +3418,16 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
          * entered AP or CP), IMMEDIATELY abort the 550 ms wait and restore CP_CMD_BYPASS + stock
          * SSR hooks so a native physical S2 burst (gid < 0x80000000) is NEVER hijacked by CANCEL! */
         int s2_empty_yield = (s2 && empty_cancel) ? 1 : 0;
+        /* V1.69: On power-off / suspend / USB replug during an empty cancel, exit immediately instead of 550 ms wait */
+        int pwr_usb_exit = (rd_prop_u32(PROP_POWER_OFF_RVA) != 0u ||
+                            rd_prop_u32(PROP_SUSPENDING_RVA) != 0u ||
+                            ((rd_prop_u32_idx(PROP_USB_ACTIVE_FN_RVA, 0u) != 0u ||
+                              rd_prop_u32_idx(PROP_USB_ACTIVE_FN_RVA, 1u) != 0u) &&
+                             g_usb_seen_unplugged)) ? 1 : 0;
         int cp_silent = (empty_cancel && is_stock_capture_idle() &&
-                         t_now >= g_r_stop_ns &&
-                         (t_now - g_r_stop_ns) >= (u64)AP_CP_SILENT_CANCEL_MS * 1000000ull);
+                         (pwr_usb_exit ||
+                          (t_now >= g_r_stop_ns &&
+                           (t_now - g_r_stop_ns) >= (u64)AP_CP_SILENT_CANCEL_MS * 1000000ull)));
         int hard_tmo = (t_now >= g_r_stop_ns && (t_now - g_r_stop_ns) > (u64)AP_CANCEL_TMO_MS * 1000000ull);
         int tmo = (!all_done && (s2_empty_yield || cp_silent || hard_tmo));
         if (all_done || tmo) {
@@ -3340,6 +3603,13 @@ static int ap_core_init(u64 appfw_base, u64 libobj_base, u32 init_win_ms, int te
     g_total_ev7_seen = g_capid_last_refill = 0u;
     g_s1_rej_logged = g_s1_rej_total = 0u;
     g_wait_neutral_ns = 0ull;
+    g_last_round_end_ns = 0ull;
+    g_pc_sent = 0u;
+    g_pc_ever_sent = 0u;
+    g_wd_release_ns = 0ull;
+    g_wd_last_stop_ns = 0ull;
+    g_wd_stop_cnt = 0u;
+    g_cp_fault_latched = 0u;
     g_free_q_cnt = 0u;
     reset_round_locked();
 

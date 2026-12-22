@@ -52,7 +52,7 @@ const badSets = [
   [so],
   [so, sha, new File([], 'A1PLUGIN.OFF')],
   [so, sha, new File([], 'PRECAP.OFF')],
-  [new File([new Uint8Array(46808)], so.name), sha],
+  [new File([new Uint8Array(49656)], so.name), sha],
   [so, new File([new Uint8Array(65)], sha.name)],
   [so, new File([], sha.name)],
 ];

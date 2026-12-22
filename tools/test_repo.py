@@ -36,14 +36,14 @@ class RepoIntegrityTests(unittest.TestCase):
 
     def test_02_card_files_and_release_zip(self):
         verify.check_card(ROOT / "card-files")
-        archive = ROOT / "release" / "Sony-A1-Plugin-v1.67.zip"
+        archive = ROOT / "release" / "Sony-A1-Plugin-v1.69.zip"
         self.assertTrue(archive.is_file())
         with zipfile.ZipFile(archive) as zf:
             self.assertIsNone(zf.testzip())
             self.assertEqual(sorted(zf.namelist()), ["A1PLUGIN.SHA", "A1PLUGIN.SO", "使用说明.txt"])
             for name in ("A1PLUGIN.SO", "A1PLUGIN.SHA"):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
-            self.assertIn("V1.67", zf.read("使用说明.txt").decode("utf-8"))
+            self.assertIn("V1.69", zf.read("使用说明.txt").decode("utf-8"))
         sha_line = (ROOT / "release" / "SHA256SUMS.txt").read_text(encoding="ascii").strip()
         expected_line = hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name
         self.assertEqual(sha_line, expected_line)
