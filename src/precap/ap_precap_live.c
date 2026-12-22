@@ -603,13 +603,20 @@ static int cp_engine_uninstall(u32 *out_any_hook, u32 *out_code_nz, u32 *out_dat
  * ========================================================================= */
 #if PRECAP_AP_MODE == 1
 
+#ifndef AP_S1_DEBOUNCE_MS_CFG
+#define AP_S1_DEBOUNCE_MS_CFG 50u
+#endif
+#ifndef AP_S1_REARM_DEBOUNCE_MS_CFG
+#define AP_S1_REARM_DEBOUNCE_MS_CFG 50u
+#endif
+
 enum {
     LOG_MAGIC          = 0x31424350u, /* 'PCB1' */
     LOG_VERSION        = 1u,
     LOG_BUF_CAP        = 65536u,
     AP_POLL_MS         = 10u,
-    AP_S1_DEBOUNCE_MS  = 180u,
-    AP_S1_REARM_DEBOUNCE_MS = 80u,    /* V1.61: Fast debounce for seamless back-to-back S2->S1 / PENDING_S1 re-arm */
+    AP_S1_DEBOUNCE_MS  = AP_S1_DEBOUNCE_MS_CFG,       /* V1.65: Snappy 50 ms S1 half-press debounce (overridable to 0 ms for A/B test) */
+    AP_S1_REARM_DEBOUNCE_MS = AP_S1_REARM_DEBOUNCE_MS_CFG, /* V1.65: Fast 50 ms debounce for seamless back-to-back S2->S1 / PENDING_S1 re-arm */
     AP_EV7_RING_CAP    = 256u,        /* Aligned with live-proven M4_MAX_EV7_Q=256 */
     AP_FREE_Q_CAP      = 384u,        /* >= AP_EV7_RING_CAP + 128 margin */
     AP_C3_LONG_MS      = 700u,
@@ -618,9 +625,10 @@ enum {
     AP_WAIT_CLOSE_MS   = 30000u,
     AP_CANCEL_TMO_MS   = 8000u,
     AP_CANCEL_QUIET_MS = 30u,         /* V1.61: Tightened 60->30 ms after ev8+ev2+CP drain for snappier re-arm */
-    AP_SILENT_RETRY_MS = 350u,        /* V1.64: Auto-retry PC(8) if stock rejected due to full buffer (was 200 ms; avoids racing 250-300 ms frame-0 exposure) */
-    AP_COMMIT_RETRY_MS = 150u,        /* V1.63: Faster auto-retry in ST_COMMITTING if S2 pressed while ev7==0 */
-    AP_SILENT_RETRY_MAX = 25u,        /* V1.62: Up to 5 s of auto-retries while S1/S2 stays held */
+    AP_SILENT_IDLE_RETRY_MS = 120u,   /* V1.65: Fast 120 ms full-buffer pickup when is_stock_capture_idle()==1 (stock dropped PC(8)) */
+    AP_SILENT_RETRY_MS = 350u,        /* V1.64: Fallback guard interval (never races active frame-0 exposure) */
+    AP_COMMIT_RETRY_MS = 120u,        /* V1.65: Fast 120 ms stock-idle auto-retry in ST_COMMITTING if S2 pressed while ev7==0 */
+    AP_SILENT_RETRY_MAX = 60u,        /* V1.65: Up to 7.2 s (60 x 120 ms) continuous full-buffer auto-recovery while S1/S2 held */
     AP_POST_ROUND_COOLDOWN_MS = 100u, /* V1.64: Wait >=100 ms after ANY round end (commit OR cancel) before next PC(8) start */
     AP_CP_SILENT_CANCEL_MS = 550u,    /* V1.64: Empty-round cancel timeout (was 150 ms; must outlast 296-400 ms frame-0 exposure & gate on stock_cap_idle!) */
     AP_CP_SILENT_CLOSE_MS  = 550u,    /* V1.64: Empty-round commit close timeout (gated on stock_cap_idle!) */
@@ -985,6 +993,8 @@ static u32   g_ev7_head = 0u, g_ev7_count = 0u;
 static u32   g_r_tag_ring[AP_EV7_RING_CAP];
 static u32   g_r_tag_cnt = 0u;
 static u32   g_r_ev6_fwd = 0u, g_r_ev9_synced = 0u;
+static u32   g_r_sync_flushing = 0u, g_r_defer_ev9_cnt = 0u;
+static void *g_r_defer_ev9[16];
 static u32   g_r_ev7_seen = 0u, g_r_ev7_pruned = 0u, g_r_ev7_sync_drop = 0u;
 static u32   g_r_ev9_seen = 0u, g_r_ev10_seen = 0u;
 static u32   g_r_ev2_seen = 0u, g_r_ev8_seen = 0u, g_r_ev8_swallowed = 0u, g_r_bb_out_sent = 0u;
@@ -1954,6 +1964,13 @@ static void hook_ev9(void *ssr, void *payload) {
     }
 
     ++g_r_ev9_seen;
+    /* V1.66: If monitor thread is mid-way through unlocked Early CP-Ctrl Sync forwarding
+     * (orig_ev6/ev1/ev7/ev2/ev8), defer any concurrent ev9 by ~0.1 ms so it NEVER overtakes ev6/ev7! */
+    if (g_r_sync_flushing && g_r_defer_ev9_cnt < 16u) {
+        g_r_defer_ev9[g_r_defer_ev9_cnt++] = payload;
+        lock_rel();
+        return;
+    }
     /* Fail-safe: if an unexpected current-round ev9 arrives during ST_ROLLING (e.g. CP guard
      * bypassed a frame), safely promote to ST_WAIT_CLOSE and run exact first-ev9 tag-sync! */
     if (g_state == ST_ROLLING && !g_r_ev9_synced) {
@@ -2067,6 +2084,163 @@ static void hook_ev9(void *ssr, void *payload) {
     fn9 = g_env.orig_ev9;
     lock_rel();
     if (fn9) fn9(ssr, payload);
+}
+
+/* V1.66 Early CP-Ctrl Sync: when ST_WAIT_CLOSE already received ev2 + ev8 and CP finished draining
+ * the ring (ring_count==0 && draining==0) while the current round's first ev9 is still stuck 1.5-2.2 s
+ * behind a previous burst's card-writeback FIFO, read CP's authoritative PrecapCtrl directly
+ * (committed_first_tag + evicted_round + active_epoch), double-verify counts, and immediately release
+ * ev6 -> ev1 -> kept ev7s -> adjusted ev2 -> ev8 to stock StillShootRecord unlocked! */
+static int try_early_cp_commit_sync_unlocked(void) {
+    u8 cb[128];
+    u32 cp_draining = 1u;
+    if (!read_cp_ro(PRECAP_CTRL_VA, cb, 128u)) return 0;
+    if (!read_cp_u32(PRECAP_CTRL_VA + 0xB4u, &cp_draining)) return 0;
+    if (load_le32(cb + 0x00u) != PRECAP_MAGIC) return 0;
+    if (load_le32(cb + 0x34u) != 0u || cp_draining != 0u) return 0;
+
+    u32 cp_active_ep = load_le32(cb + 0x28u);
+    u32 cp_evicted   = load_le32(cb + 0x44u);
+    u32 cp_committed = load_le32(cb + 0x48u);
+    u32 cp_passthru  = load_le32(cb + 0x4Cu);
+    u32 cp_first_tag = load_le32(cb + 0x54u);
+
+    void *ssr = 0;
+    void *p6 = 0, *p1 = 0, *p2 = 0, *p8 = 0;
+    void *rem_ev7[AP_EV7_RING_CAP];
+    u32 rem_cnt = 0u;
+    ssr_ev_fn fn6 = 0, fn1 = 0, fn7 = 0, fn2 = 0, fn8 = 0, fn9 = 0;
+
+    lock_acq();
+    if (g_state != ST_WAIT_CLOSE || g_r_ev9_synced || !g_r_ev2_seen || !g_r_ev8_seen ||
+        g_r_ev7_seen == 0u || g_ev7_count == 0u || !g_env.ssr) {
+        lock_rel();
+        return 0;
+    }
+
+    u32 match_off = 0xFFFFFFFFu;
+    u32 sync_tag = 0u;
+    if (cp_active_ep == g_round_epoch && cp_committed > 0u) {
+        /* Subcase 1: Normal pre-capture commit (ring retained frames flushed to Gate 7).
+         * Require BOTH exact 32-bit committed_first_tag match AND exact evicted_round count match! */
+        for (u32 off = 0u; off < g_ev7_count; ++off) {
+            u32 idx = (g_ev7_head + off) % AP_EV7_RING_CAP;
+            if (g_ev7_ring[idx].tag == cp_first_tag) {
+                if (g_r_ev7_pruned + off == cp_evicted) {
+                    match_off = off;
+                    sync_tag = cp_first_tag;
+                }
+                break;
+            }
+        }
+    } else if (cp_active_ep != g_round_epoch) {
+        /* Subcase 2: Pure passthrough commit (S2 pressed before frame 0 hit CP -> 0 CP evictions). */
+        if (g_r_ev7_pruned == 0u && g_ev7_count == g_r_ev7_seen &&
+            g_r_ev2_orig == (u64)g_r_ev7_seen) {
+            match_off = 0u;
+            sync_tag = g_ev7_ring[g_ev7_head].tag;
+        }
+    } else if (cp_committed == 0u && cp_passthru > 0u) {
+        /* Subcase 3: Active epoch entered CP with 0 ring commits and >0 passthrough frames. */
+        if (cp_evicted >= g_r_ev7_pruned) {
+            u32 cand = cp_evicted - g_r_ev7_pruned;
+            if (cand < g_ev7_count && (g_ev7_count - cand) == cp_passthru &&
+                g_r_ev2_orig == (u64)g_r_ev7_seen) {
+                match_off = cand;
+                sync_tag = g_ev7_ring[(g_ev7_head + cand) % AP_EV7_RING_CAP].tag;
+            }
+        }
+    }
+
+    if (match_off == 0xFFFFFFFFu) {
+        lock_rel();
+        return 0; /* Safe fallback: wait for hook_ev9 as before */
+    }
+
+    /* Discard preceding CP-evicted ev7 tokens and extract all kept frames in FIFO order */
+    g_r_first_tag = sync_tag;
+    for (u32 i = 0u; i < match_off; ++i) {
+        queue_free_locked(g_ev7_ring[g_ev7_head].payload);
+        g_ev7_head = (g_ev7_head + 1u) % AP_EV7_RING_CAP;
+        --g_ev7_count;
+        ++g_r_ev7_sync_drop;
+    }
+    while (g_ev7_count > 0u && rem_cnt < AP_EV7_RING_CAP) {
+        rem_ev7[rem_cnt++] = g_ev7_ring[g_ev7_head].payload;
+        g_ev7_head = (g_ev7_head + 1u) % AP_EV7_RING_CAP;
+        --g_ev7_count;
+    }
+
+    if (g_r_held_ev6) {
+        p6 = g_r_held_ev6;
+        g_r_held_ev6 = 0;
+        g_r_ev6_fwd = 1u;
+    }
+    if (g_r_held_ev1) {
+        p1 = g_r_held_ev1;
+        g_r_held_ev1 = 0;
+    }
+    if (g_r_held_ev2) {
+        p2 = g_r_held_ev2;
+        g_r_held_ev2 = 0;
+        u64 dropped = (u64)(g_r_ev7_pruned + g_r_ev7_sync_drop);
+        u64 adj = (g_r_ev2_orig >= dropped) ? (g_r_ev2_orig - dropped) : 0ull;
+        g_r_ev2_adj = adj;
+        store_u64(p2, adj);
+        struct { u32 epoch; u32 pad; u64 orig; u64 dropped; u64 adj; } ev = {
+            g_round_epoch, 0u, g_r_ev2_orig, dropped, adj
+        };
+        log_append(REC_EV2, &ev, (u32)sizeof(ev));
+    }
+    if (g_r_held_ev8) {
+        p8 = g_r_held_ev8;
+        g_r_held_ev8 = 0;
+    }
+
+    g_r_ev9_synced = 1u;
+    g_r_sync_flushing = 1u;
+    struct { u32 epoch; u32 first_tag; u32 ev7_pruned; u32 ev7_sync_drop; u32 matched; u32 pad; } sr = {
+        g_round_epoch, sync_tag, g_r_ev7_pruned, g_r_ev7_sync_drop, 2u, 0u
+    };
+    log_append(REC_COMMIT_SYNC, &sr, (u32)sizeof(sr));
+
+    ssr = (void *)g_env.ssr;
+    fn6 = g_env.orig_ev6;
+    fn1 = g_env.orig_ev1;
+    fn7 = g_env.orig_ev7;
+    fn2 = g_env.orig_ev2;
+    fn8 = g_env.orig_ev8;
+    fn9 = g_env.orig_ev9;
+    lock_rel();
+
+    /* Invoke stock SSR callbacks strictly unlocked in exact Sony stock order */
+    if (p6 && fn6) fn6(ssr, p6);
+    if (p1 && fn1) fn1(ssr, p1);
+    for (u32 i = 0u; i < rem_cnt; ++i) {
+        if (fn7) fn7(ssr, rem_ev7[i]);
+    }
+    if (p2 && fn2) fn2(ssr, p2);
+    if (p8 && fn8) fn8(ssr, p8);
+
+    /* Drain any concurrent ev9 that arrived during the ~0.1 ms unlocked forward window */
+    for (;;) {
+        void *def_ev9[16];
+        u32 def_n = 0u;
+        lock_acq();
+        def_n = g_r_defer_ev9_cnt;
+        for (u32 i = 0u; i < def_n; ++i) def_ev9[i] = g_r_defer_ev9[i];
+        g_r_defer_ev9_cnt = 0u;
+        if (def_n == 0u) {
+            g_r_sync_flushing = 0u;
+            lock_rel();
+            break;
+        }
+        lock_rel();
+        for (u32 i = 0u; i < def_n; ++i) {
+            if (fn9) fn9(ssr, def_ev9[i]);
+        }
+    }
+    return 1;
 }
 
 static void hook_ev2(void *ssr, void *payload) {
@@ -2199,6 +2373,7 @@ static void reset_round_locked(void) {
     g_ev7_head = g_ev7_count = 0u;
     g_r_tag_cnt = 0u;
     g_r_ev6_fwd = g_r_ev9_synced = 0u;
+    g_r_sync_flushing = g_r_defer_ev9_cnt = 0u;
     g_r_ev7_seen = g_r_ev7_pruned = g_r_ev7_sync_drop = 0u;
     g_r_ev9_seen = g_r_ev10_seen = 0u;
     g_r_ev2_seen = g_r_ev8_seen = g_r_ev8_swallowed = g_r_bb_out_sent = 0u;
@@ -2696,7 +2871,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             }
             ++g_s1_clean_ticks;
             u64 need_ns = (u64)(g_s1_rearm_fast ? AP_S1_REARM_DEBOUNCE_MS : AP_S1_DEBOUNCE_MS) * 1000000ull;
-            u32 need_ticks = g_s1_rearm_fast ? 2u : 3u;
+            u32 need_ticks = (need_ns == 0ull) ? 1u : (g_s1_rearm_fast ? 2u : 3u);
             if (t_now < g_s1_press_ns || (t_now - g_s1_press_ns) < need_ns ||
                 g_s1_clean_ticks < need_ticks) {
                 return 0;
@@ -2800,23 +2975,24 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             if (need_stop) send_ap_cp_capture(0);
             return 0;
         }
-        /* V1.62: Full-buffer silent-start auto-recovery! If stock camera silently dropped PC(8)
-         * because the RAW buffer had 0 free slots (zero ev6/ev1/ev7/ev2/ev8 and CP ring_count==0),
-         * automatically retry send_ap_cp_capture(1) every 200 ms while S1 remains held so pre-capture
-         * arms immediately the instant card writeback frees a slot — without lifting S1! */
+        /* V1.65: Fast stock-idle full-buffer auto-recovery! Only when stock capture is confirmed 100% idle
+         * (cap_active==0 && still_shoot==0 && wait_first==0 -> stock genuinely rejected PC(8) on full buffer,
+         * NOT actively exposing frame 0!), retry send_ap_cp_capture(1) every 120 ms for up to 7.2 s so
+         * pre-capture picks up almost instantly the moment card writeback frees slots! */
         if (g_r_pc_active && g_r_ev7_seen == 0u && !g_r_ev6_fwd &&
             g_r_held_ev6 == 0 && g_r_held_ev1 == 0 &&
             !g_r_ev2_seen && !g_r_ev8_seen &&
             g_r_start_retries < AP_SILENT_RETRY_MAX &&
+            is_stock_capture_idle() &&
             t_now >= g_r_last_start_ns &&
-            (t_now - g_r_last_start_ns) >= (u64)AP_SILENT_RETRY_MS * 1000000ull) {
+            (t_now - g_r_last_start_ns) >= (u64)AP_SILENT_IDLE_RETRY_MS * 1000000ull) {
             u32 cp_ring_cnt = 1u;
             (void)read_cp_u32(PRECAP_CTRL_VA + 0x34u, &cp_ring_cnt);
             int usb_tmp = 0;
             u32 pexit_tmp = 0u;
             u32 rej_tmp = check_standby_guards(&usb_tmp, &pexit_tmp);
             if (cp_ring_cnt == 0u && rej_tmp == 0u && !usb_tmp && pexit_tmp == 0u &&
-                g_env.ssr && g_env.ssr[SSR_OFF_WAIT_FIRST] == 0u) {
+                is_stock_capture_idle()) {
                 g_r_last_start_ns = t_now;
                 ++g_r_start_retries;
                 send_ap_cp_capture(1);
@@ -2846,13 +3022,13 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             if (need_stop) send_ap_cp_capture(0);
             return 0;
         }
-        /* V1.63: If user pressed S2 before any frame fired (e.g. initial PC(8) dropped by full buffer,
-         * reproducing live 7.516 ep 5), keep auto-retrying send_ap_cp_capture(1) every 150 ms while S2
-         * stays held so continuous burst fires the instant a buffer slot frees up! */
+        /* V1.65: Fast 120 ms stock-idle auto-retry in ST_COMMITTING when initial PC(8) was dropped by
+         * full buffer (gated on is_stock_capture_idle() so it never races an actively exposing frame 0). */
         if (g_r_pc_active && g_r_ev7_seen == 0u && !g_r_ev6_fwd &&
             g_r_held_ev6 == 0 && g_r_held_ev1 == 0 &&
             !g_r_ev2_seen && !g_r_ev8_seen &&
             g_r_start_retries < AP_SILENT_RETRY_MAX &&
+            is_stock_capture_idle() &&
             t_now >= g_r_last_start_ns &&
             (t_now - g_r_last_start_ns) >= (u64)AP_COMMIT_RETRY_MS * 1000000ull) {
             u32 cp_ring_cnt = 1u;
@@ -2861,7 +3037,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             u32 pexit_tmp = 0u;
             u32 rej_tmp = check_standby_guards(&usb_tmp, &pexit_tmp);
             if (cp_ring_cnt == 0u && rej_tmp == 0u && !usb_tmp && pexit_tmp == 0u &&
-                g_env.ssr && g_env.ssr[SSR_OFF_WAIT_FIRST] == 0u) {
+                is_stock_capture_idle()) {
                 g_r_last_start_ns = t_now;
                 ++g_r_start_retries;
                 send_ap_cp_capture(1);
@@ -2900,9 +3076,13 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
         u32 cp_ring_cnt = 1u, cp_draining = 1u;
         int empty_commit = (g_r_ev7_seen == 0u && !g_r_ev6_fwd && g_r_held_ev6 == 0 &&
                             !g_r_ev2_seen && !g_r_ev8_seen && !g_r_ev9_synced && wf == 0u);
-        if ((g_r_ev9_synced && g_r_ev2_seen && g_r_ev8_seen && wf == 0u) || empty_commit) {
+        if ((g_r_ev2_seen && g_r_ev8_seen && wf == 0u) || empty_commit) {
             (void)read_cp_u32(PRECAP_CTRL_VA + 0x34u, &cp_ring_cnt);
             (void)read_cp_u32(PRECAP_CTRL_VA + 0xB4u, &cp_draining);
+        }
+        if (!g_r_ev9_synced && g_r_ev2_seen && g_r_ev8_seen && wf == 0u &&
+            g_r_ev7_seen > 0u && cp_ring_cnt == 0u && cp_draining == 0u) {
+            (void)try_early_cp_commit_sync_unlocked();
         }
         int done = (g_r_ev9_synced && g_r_ev2_seen && g_r_ev8_seen &&
                     wf == 0u && cp_ring_cnt == 0u && cp_draining == 0u);
@@ -2975,14 +3155,18 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                         (t_now - g_r_ev8_ns) >= (u64)AP_CANCEL_QUIET_MS * 1000000ull);
         int all_done = (g_r_ev2_seen && g_r_ev8_seen && cp_ring_cnt == 0u && cp_draining == 0u &&
                         (!g_r_ev8_swallowed || g_r_bb_out_sent) && quiet_ok);
-        int cp_silent = (g_r_ev7_seen == 0u && g_r_held_ev6 == 0 && g_r_held_ev1 == 0 &&
-                         !g_r_ev2_seen && !g_r_ev8_seen &&
-                         is_stock_capture_idle() &&
-                         cp_ring_cnt == 0u && cp_draining == 0u &&
+        int empty_cancel = (g_r_ev7_seen == 0u && g_r_held_ev6 == 0 && g_r_held_ev1 == 0 &&
+                            !g_r_ev2_seen && !g_r_ev8_seen &&
+                            cp_ring_cnt == 0u && cp_draining == 0u);
+        /* V1.67: If user full-presses S2 while waiting out an empty cancel round (0 frames ever
+         * entered AP or CP), IMMEDIATELY abort the 550 ms wait and restore CP_CMD_BYPASS + stock
+         * SSR hooks so a native physical S2 burst (gid < 0x80000000) is NEVER hijacked by CANCEL! */
+        int s2_empty_yield = (s2 && empty_cancel) ? 1 : 0;
+        int cp_silent = (empty_cancel && is_stock_capture_idle() &&
                          t_now >= g_r_stop_ns &&
                          (t_now - g_r_stop_ns) >= (u64)AP_CP_SILENT_CANCEL_MS * 1000000ull);
         int hard_tmo = (t_now >= g_r_stop_ns && (t_now - g_r_stop_ns) > (u64)AP_CANCEL_TMO_MS * 1000000ull);
-        int tmo = (!all_done && (cp_silent || hard_tmo));
+        int tmo = (!all_done && (s2_empty_yield || cp_silent || hard_tmo));
         if (all_done || tmo) {
             /* V1.64: Only treat clean cp_silent (0 frames ever entered AP or CP AND stock capture is
              * 100% idle for >=550 ms) as clean_end — never switching CP to BYPASS while frame 0 is still exposing! */
@@ -2991,7 +3175,9 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             int direct_idle = (clean_end && !s2 && (g_r_pending_s1_low || !s1)) ? 1 : 0;
             u64 pend_ts = g_r_pending_s1_ts;
             if (!all_done) {
-                log_err(203u, (i64)(cp_silent ? (0x10000u | (g_r_start_retries & 0xffffu)) : cp_ring_cnt));
+                u32 c203_det = s2_empty_yield ? (0x20000u | (g_r_start_retries & 0xffffu))
+                             : (cp_silent ? (0x10000u | (g_r_start_retries & 0xffffu)) : cp_ring_cnt);
+                log_err(203u, (i64)c203_det);
             }
             set_audio_mute_unlocked(0, 0u);
             lock_acq();
