@@ -39,6 +39,20 @@ All 6 core settings live directly inside Sony's native Setup menu (Group `13 Ext
 - **Spot / Zone `2×` HD ROI**: Uses centered `2×` `L0` crops and ROI filtering when using Spot/Zone/Center/Custom focus areas, automatically unlocking full-frame tracking once Real-Time Tracking locks on.
 - *(Note: Steady half-press tracking is live-verified; high-speed `S2` burst card writes can still cause occasional tracking-box flicker and remain under active optimization.)*
 
+#### Active Models by `Subject` × `AI Speed` Combination
+
+| Subject | AI Speed | Stage-1 Primary Model | Input Resolution | Local Refiner / Verifier (`A1MODELS/`) | Notes |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| **Auto** *(default)* | `Normal` only | `A1YOLO2.BIN` | `192×128` | None | 6-class simultaneous detection (Bird/Animal/Human/Plane/Car/Train; excludes Insect); `Hi-Res` hidden |
+| **Camera** | `Normal` only | Follows stock subject: `BIRD_V6.BIN` / `ANIMAL_V6.BIN` / `HUMAN_V6.BIN` | `192×128` | Matching `*_L0_V6.BIN` + `*_L0_FAST7.BIN` | Tracks Sony's native `Face/Eye Subject` (Bird/Animal/Human); `Hi-Res` hidden |
+| **Bird** | `Normal` / `Hi-Res` | `BIRD_V6.BIN` | `192×128` / `256×160` | `BIRD_L0_V6.BIN` + `BIRD_L0_FAST7.BIN` | Same V6 specialist weights run at selected resolution + local bird eye/head refinement |
+| **Human** | `Normal` / `Hi-Res` | `HUMAN_V6.BIN` | `192×128` / `256×160` | `HUMAN_L0_V6.BIN` + `HUMAN_L0_FAST7.BIN` | Dedicated specialist + local eye/head refinement |
+| **Animal** | `Normal` / `Hi-Res` | `ANIMAL_V6.BIN` | `192×128` / `256×160` | `ANIMAL_L0_V6.BIN` + `ANIMAL_L0_FAST7.BIN` | Dedicated specialist + local animal eye/head refinement |
+| **Insect** | `Normal` / `Hi-Res` | `INSECT_V6.BIN` | `192×128` / `256×160` | `INSECT_L0_V6.BIN` + `INSECT_L0_FAST7.BIN` | Only mode that detects insects (`Auto` does not include Insect) |
+| **Plane** | `Normal` / `Hi-Res` | `PLANE_V6.BIN` | `192×128` / `256×160` | `PLANE_L0_V6.BIN` + `PLANE_L0_FAST7.BIN` | Dedicated specialist + local nose/cockpit refinement |
+| **Car** | `Normal` / `Hi-Res` | `CAR_V6.BIN` | `192×128` / `256×160` | `CAR_L0_V6.BIN` + `CAR_L0_FAST7.BIN` | Dedicated specialist + local front/helmet refinement |
+| **Train** | `Normal` only | `A1YOLO2.BIN` (masked to Train) | `192×128` | None | Reuses resident multi-class model (0 ms switch); no V6 specialist so `Hi-Res` is hidden |
+
 ### 4. AF-S / AF-C Full-Time DMF (True Anti-Bump Deadzone)
 - **AF-C**: Turning the focus ring immediately clears the green box and pauses AF without fighting the motor, then resumes AF automatically `~0.50 s` after stopping.
 - **AF-S**: Works both idle and after focus lock (clears green box and holds manual focus with zero pull-back until S1 release).
