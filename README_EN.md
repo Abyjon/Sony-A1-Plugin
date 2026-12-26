@@ -53,6 +53,12 @@ All 6 core settings live directly inside Sony's native Setup menu (Group `13 Ext
 | **Car** | `Normal` / `Hi-Res` | `CAR_V6.BIN` | `192×128` / `256×160` | `CAR_L0_V6.BIN` + `CAR_L0_FAST7.BIN` | Dedicated specialist + local front/helmet refinement |
 | **Train** | `Normal` only | `A1YOLO2.BIN` (masked to Train) | `192×128` | None | Reuses resident multi-class model (0 ms switch); no V6 specialist so `Hi-Res` is hidden |
 
+#### Overview of the 19 Core Models (3-Thread Custom Cortex-A35 NEON INT8 Engine)
+- **`A1YOLO2.BIN` (1 file · `2.58 MiB`)**: Full-structure **stock YOLO11n** (C3k2 / SPPF / PAN-FPN / C2PSA / 3-scale Detect + 16-bin DFL, 156 layers, `194.51 MMAC`) exported via INT8 PTQ without pruning or retraining; powers `Auto` (6 classes, excluding Insect) and `Train`.
+- **`*_V6.BIN` (6 files · `2.38 MiB` each)**: Single-class **YOLO11n-derived INT8 specialists** (159 layers, `189.36 MMAC` at `192×128`) trained with YOLO11l distillation, hard-negative mining, and long-range curriculum learning, adding a P3 part/eye head; each file runs at either `Normal (192×128)` or `Hi-Res (256×160)`. `INSECT_V6.BIN` is the only model supporting insects.
+- **`*_L0_V6.BIN` (6 files · `45 KB` each)**: Ultra-compact **14-layer INT8 local part/eye refiners** (`12.46 MMAC`, `96×96` crop from `L0`) refining head/eye (`Bird`/`Human`/`Animal`), head (`Insect`), nose/cockpit (`Plane`), or windshield/front (`Car`).
+- **`*_L0_FAST7.BIN` (6 files · `195 KB` each)**: Fast **16-layer INT8 single-window local verifiers** (`15.11 MMAC`, `96×96` crop around the previous box, center head without DFL/eye output), an order of magnitude lighter than full-frame detection for post-lock verification and distant-subject re-checks.
+
 ### 4. AF-S / AF-C Full-Time DMF (True Anti-Bump Deadzone)
 - **AF-C**: Turning the focus ring immediately clears the green box and pauses AF without fighting the motor, then resumes AF automatically `~0.50 s` after stopping.
 - **AF-S**: Works both idle and after focus lock (clears green box and holds manual focus with zero pull-back until S1 release).
