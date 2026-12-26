@@ -22,7 +22,7 @@ All 6 core settings live directly inside Sony's native Setup menu (Group `13 Ext
 
 - **Pre-Capture** (`Off` / `0.1s` / `0.3s` / `0.5s` / `0.7s` / `1.0s`, cold-boot default: `Off` with `0.5s` preset)
 - **Subject AI** (`Off` / `On`, default `On` when `A1MODELS/` is on card)
-- **Subject** (`Auto` / `Camera` / `Bird` / `Human` / `Animal` / `Insect` / `Plane` / `Car` / `Train`, cold-boot default: `Camera`)
+- **Subject** (`Auto` / `Camera` / `Bird` / `Human` / `Animal` / `Insect` / `Plane` / `Car` / `Train`, cold-boot default: `Auto` once `A1YOLO2.BIN` loads)
 - **AI Speed** (`Normal` / `Hi-Res` — `Hi-Res` 256×160 is enabled on the 6 single-class V6 specialists)
 - **RT Assist** (`Native` / `Experimental`, cold-boot default: `Experimental` — AI-assisted Real-Time Tracking & `H10` re-anchoring; switchable back to `Native` anytime)
 - **Full-Time DMF** (`Off` / `On`, cold-boot default: `On`, works independently even when AI is Off)
