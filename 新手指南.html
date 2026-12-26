@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
-<title>Sony α1 (ILCE-1 4.00) · 预拍摄与视频眼部 AF 新手指南</title>
+<title>Sony α1 (ILCE-1 4.00) · V2.00 整合插件新手指南</title>
 <style>
 *{box-sizing:border-box}
 body{font:16px/1.75 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;margin:0;color:#1f2937;background:#eef2f6}
@@ -22,7 +22,7 @@ input[type=checkbox]{width:17px;height:17px;vertical-align:middle;accent-color:#
 button,select{font:inherit;max-width:100%;padding:8px 14px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#173748;cursor:pointer}
 button{background:#155e50;color:#fff;border:none;margin:4px 6px 4px 0}
 button:hover{background:#0f4c40}
-img{display:block;max-width:100%;margin:14px 0;border-radius:8px}
+img{display:block;max-width:100%;height:auto;margin:14px 0;border-radius:8px}
 .tip,.warn,output{display:block;padding:13px 16px;border-radius:10px;margin:12px 0}
 .tip{background:#eef8f5;border-left:4px solid #156254}
 .warn{background:#fff3dd;border-left:4px solid #e07b16}
@@ -40,14 +40,14 @@ section[hidden]{display:none}
 <body>
 <main>
 <header>
-  <small>SONY ILCE-1（第一代 α1）· 官方 4.00 固件 · 插件 V1.69</small>
-  <h1>30 fps 预拍摄 &amp; 视频动物/鸟眼 AF 新手指南</h1>
-  <p>面向<strong>原厂 ILCE-1 4.00 相机</strong>的纯本地离线向导页：勾选核对每一步安装进度、浏览器本地校验卡包 SHA-256、模拟练习 C 键 5 档 HUD。本网页不联网、不访问相机。</p>
+  <small>SONY ILCE-1（第一代 α1）· 官方 4.00 固件 · 整合版插件 V2.00</small>
+  <h1>V2.00 整合扩展插件新手指南（预拍 · AI 识别 · 全时 DMF）</h1>
+  <p>面向<strong>原厂 ILCE-1 4.00 相机</strong>的纯本地离线向导页：勾选核对每一步安装进度、浏览器本地校验卡包 SHA-256、预览原生「扩展设置」菜单与预拍 C 键开关。本网页不联网、不访问相机。</p>
   <nav>
     <a href="#prep">1. 机型核对</a>
     <a href="#install">2. 机身安装顺序</a>
     <a href="#card">3. 拷卡与校验</a>
-    <a href="#practice">4. 快捷键模拟</a>
+    <a href="#practice">4. 扩展菜单与快捷键</a>
     <a href="#uninstall">5. 停用与还原原厂</a>
   </nav>
 </header>
@@ -71,7 +71,7 @@ section[hidden]{display:none}
   <p>Windows 用户可直接双击本仓库根目录的 <code>A1-Tool.bat</code> 打开中文交互菜单，按顺序勾完以下几步：</p>
   <label><input type="checkbox"><span class="step-tag">准备</span>运行 <code>status</code>（菜单选 2），确认显示 <code>ILCE-1 (Gen-1) Official Firmware 4.00</code> 与两项 <code>STOCK</code>。</label>
   <label><input type="checkbox"><span class="step-tag">可选</span>运行 <code>backup-nor</code>（选 4）→ 等 35 秒 → 拔电池冷启 → 运行 <code>fetch-nor-backup</code>（选 5），把原厂 18 MiB NOR 备份存在本地 <code>backups/</code>。</label>
-  <label><input type="checkbox"><span class="step-tag">Step 1</span>运行 <code>install-stage1</code>（选 6）输入 <code>YES</code>。<strong>紧盯机身存取灯：闪烁期间严禁拔电池！</strong>等指示灯由闪烁转为<strong>彻底熄灭</strong>后再等 3 秒，拔线并<strong>拔插电池冷启</strong>。</label>
+  <label><input type="checkbox"><span class="step-tag">Step 1</span><strong>单卡或空卡槽</strong>状态下运行 <code>install-stage1</code>（选 6）输入 <code>YES</code>。<strong>紧盯机身存取灯：闪烁期间严禁拔电池！</strong>等指示灯由闪烁转为<strong>彻底熄灭</strong>后再等 3 秒，拔线并<strong>拔插电池冷启</strong>。</label>
   <label><input type="checkbox"><span class="step-tag">验证</span>重连 USB 运行 <code>verify-stage1</code>（选 7），确认输出 <code>STATUS=STAGE1_PATCH_COMPLETE</code> 与 <code>PASS</code>。</label>
   <label><input type="checkbox"><span class="step-tag">Step 2a</span>运行 <code>install-loader</code>（选 8）放置 <code>/usr/tool/libefence.so</code>，确认 <code>/usr</code> 挂回只读 <code>ro</code> → 拔线<strong>拔插电池冷启</strong>确认正常开机。</label>
   <label><input type="checkbox"><span class="step-tag">Step 2b</span>重连 USB 运行 <code>enable-loader</code>（选 9）启用单进程卡载引导器 → 先插一张空卡<strong>拔插电池冷启</strong>确认无插件也能正常开机。</label>
@@ -80,7 +80,7 @@ section[hidden]{display:none}
 <section id="card" hidden>
   <h2>第三步：复制插件到存储卡并本地校验</h2>
   <p>将 CFexpress Type A（或 SD）卡插入电脑读卡器（无需给相机插 USB）：</p>
-  <label><input type="checkbox">运行 <code>A1-Tool.bat</code> 选 <strong>10</strong>（自动复制并校验），或手动把 <code>card-files/</code> 里的 <code>A1PLUGIN.SO</code> 与 <code>A1PLUGIN.SHA</code> 直接复制到存储卡根目录（与 <code>DCIM</code> 同级）。</label>
+  <label><input type="checkbox">运行 <code>A1-Tool.bat</code> 选 <strong>10</strong>（自动复制并校验 <code>A1PLUGIN.SO</code> + <code>A1PLUGIN.SHA</code> + <code>A1MODELS/</code> 19 个核心 AI 模型），或手动将 <code>card-files/</code> 全部内容直接复制到存储卡根目录（与 <code>DCIM</code> 同级）。</label>
   <label><input type="checkbox">确认卡根目录没有 <code>A1PLUGIN.OFF</code> 或 <code>PRECAP.OFF</code>，也不要用记事本打开修改 <code>.SHA</code>。</label>
   <h3>浏览器一键离线校验（SHA-256）</h3>
   <p>点击下方按钮，打开<strong>存储卡根目录</strong>，按住 <code>Ctrl</code> 同时选中 <code>A1PLUGIN.SO</code> 和 <code>A1PLUGIN.SHA</code>：</p>
@@ -90,25 +90,33 @@ section[hidden]{display:none}
 </section>
 
 <section id="practice">
-  <h2>第四步：相机设置 &amp; 快捷键模拟练习</h2>
-  <p>首次拍摄请在照片模式下设好：<span class="badge">驱动：连拍 Hi+</span><span class="badge">快门类型：电子快门</span><span class="badge">自动检视：关</span><span class="badge">静止影像自定键：把 C1–C4 中一个设为「未设置」</span>（按 <code>C1→C2→C3→C4</code> 顺位自动绑定第一个未设置的键）。</p>
-  <p>下方交互按钮与相机屏幕显示逻辑完全一致，点一点提前熟悉手感：</p>
-  <img id="hud" src="images/precap-500.svg" alt="预拍默认 0.5 秒">
+  <h2>第四步：原生「扩展设置」菜单 &amp; 快捷键说明</h2>
+  <p>插卡拔电池冷启后，直接进入机身 <code>MENU → 设置 → 扩展设置</code>（英文 <code>Setup → Extension</code>）即可调节全部 6 项功能（开机默认：<strong>全时 DMF 开</strong>、<strong>主体识别开</strong>、<strong>预拍关</strong>/预设 <code>0.5s</code>）：</p>
+  <img id="menuPreview" src="images/menu-extension-zh.png" width="640" height="480" alt="ILCE-1 4.00 扩展设置（QEMU 原生菜单截图，设置值为示例）">
+  <p>使用预拍请先在照片模式下设好：<span class="badge">驱动：连拍 Hi+</span><span class="badge">快门类型：电子快门</span><span class="badge">自动检视：关</span><span class="badge">静止影像自定键：把 C1–C4 中一个设为「未设置」</span>（按 <code>C3→C1→C2→C4</code> 顺位自动绑定，单按开关预拍；同时默认支持半按 S1 与逻辑 <code>AF-ON</code> 触发）。</p>
+  <h3>预拍时长 &amp; C 键开关交互预览</h3>
   <div>
-    <button id="short" type="button">模拟短按（切档）</button>
-    <button id="long" type="button">模拟长按 1 秒（开关）</button>
-    <button id="reset" type="button">恢复默认 0.5s</button>
+    <select id="durSelect" aria-label="在扩展设置中选择预拍时长">
+      <option value="0" selected>预拍时长：关闭（开机默认）</option>
+      <option value="100">预拍时长：0.1 秒</option>
+      <option value="300">预拍时长：0.3 秒</option>
+      <option value="500">预拍时长：0.5 秒（默认预设）</option>
+      <option value="700">预拍时长：0.7 秒</option>
+      <option value="1000">预拍时长：1.0 秒</option>
+    </select>
+    <button id="toggleC" type="button">模拟单按未设置 C 键（一键开关预拍）</button>
+    <button id="reset" type="button">恢复开机默认</button>
   </div>
-  <p id="meaning" aria-live="polite">默认开启，保留最近 0.5 秒（30 fps 约 15 张）。短按切至下一档，长按关闭。</p>
-  <div class="tip"><strong>视频动物 / 鸟眼 AF：</strong>切到视频模式，在原厂菜单 <code>MENU → 对焦 → 人脸/眼部AF → 脸/眼摄体检测</code> 直接选「人」「动物」或「鸟类」即可生效，支持待机、录制与开关机保活。</div>
+  <p id="meaning" class="tip" aria-live="polite">开机默认：预拍关闭（预设 0.5 秒）。单按未设置 C 键或在「扩展设置」中选择时长即可开启；全时 DMF 与主体识别默认开启。</p>
+  <div class="tip"><strong>其他功能速查：</strong>① <strong>AI 识别速度「高精度」</strong>在「识别对象」切至 6 类单类专项（鸟/人/动物/昆虫/飞机/汽车）后自动显示；② <strong>全时 DMF</strong> 在 AF-S/AF-C 下直接主动拧环即可微调（内含 30-tick 防误触死区）；③ <strong>视频动物/鸟眼 AF</strong> 直接在原厂 <code>脸/眼摄体检测</code> 菜单选择即可。</div>
 </section>
 
 <section id="uninstall">
   <h2>第五步：停用与 100% 还原纯原厂</h2>
   <ul>
-    <li><strong>临时关预拍（照片）</strong>：待机时松开快门，长按绑定的 C 键约 1 秒出现 <code>PRECAP OFF</code>（不影响视频眼部 AF）。</li>
+    <li><strong>临时关单个功能</strong>：在 <code>MENU → 设置 → 扩展设置</code> 将预拍 / 主体识别 / 全时 DMF 设为关，或待机单按未设置 C 键一键关闭预拍。</li>
     <li><strong>临时停用整套插件</strong>：用 <code>A1-Tool.bat</code> 选 <strong>12</strong>（或在卡根目录建 0 字节 <code>A1PLUGIN.OFF</code>，注意不要带 <code>.txt</code>），拔插电池冷启即可按纯原厂启动。</li>
-    <li><strong>100% 彻底还原纯原厂 4.00</strong>：取出卡包后连上 USB，在 <code>A1-Tool.bat</code> 先选 <strong>15</strong>（<code>uninstall-loader</code> 卸载卡端加载器），再选 <strong>16</strong>（<code>restore-stage1</code> 还原 3 个 NOR 扇区，等存取灯灭后冷启），最后选 <strong>2</strong>（<code>status</code>）确认两项均恢复 <code>STOCK</code>！</li>
+    <li><strong>100% 彻底还原纯原厂 4.00</strong>：取出卡包后连上 USB，在 <code>A1-Tool.bat</code> 先选 <strong>15</strong>（<code>uninstall-loader</code> 卸载卡端加载器），再选 <strong>16</strong>（<code>restore-stage1</code> 还原 3 个 NOR 扇区，单卡/空槽操作，等存取灯灭后冷启），最后选 <strong>2</strong>（<code>status</code>）确认两项均恢复 <code>STOCK</code>！</li>
   </ul>
 </section>
 </main>
@@ -116,7 +124,7 @@ section[hidden]{display:none}
 const el = id => document.getElementById(id);
 const adviceMap = {
   stock400: '原厂 4.00 路线：请按顺序完成下方「第二步（机身安装）」和「第三步（拷卡与校验）」。全程只需做一次！',
-  installed: '机身底座与加载器已就绪：直接跳到下方「第三步（拷卡与校验）」复制 V1.69 插件即可。',
+  installed: '机身底座与加载器已就绪：直接跳到下方「第三步（拷卡与校验）」复制 V2.00 插件与 A1MODELS/ 即可（无需重刷机身）。',
   other: '不兼容！本项目严格仅限第一代 ILCE-1 官方 4.00 固件，请勿在其他机型或版本上尝试。',
   '': '请选择上方机身状态，页面会自动展示你需要的操作步骤。'
 };
@@ -128,7 +136,7 @@ el('bodyState').onchange = e => {
   el('card').hidden = !(v === 'stock400' || v === 'installed');
 };
 
-const expected = 'd0aa5a5228378157ca03d28937efdf0f81d49ec873c71210adb5590b53b57774';
+const expected = 'a11c789d35ff67f2b1018e219a27b0f32c0b807ab6a4afaf401dc85d394d98d8';
 async function inspect(files) {
   const find = name => files.find(f => f.name.toUpperCase() === name);
   if (find('A1PLUGIN.OFF') || find('PRECAP.OFF')) {
@@ -139,21 +147,21 @@ async function inspect(files) {
   if (!so || !sha || files.length !== 2) {
     return '请同时且只选中 A1PLUGIN.SO 和 A1PLUGIN.SHA 两个文件。';
   }
-  if (so.size !== 49656 || sha.size !== 65) {
-    return '文件大小不符：V1.69 原包应为 A1PLUGIN.SO (49,656 字节) 和 A1PLUGIN.SHA (65 字节)。';
+  if (so.size !== 604640 || sha.size !== 65) {
+    return '文件大小不符：V2.00 原包应为 A1PLUGIN.SO (604,640 字节) 和 A1PLUGIN.SHA (65 字节)。';
   }
   const hash = Array.from(
     new Uint8Array(await crypto.subtle.digest('SHA-256', await so.arrayBuffer())),
     x => x.toString(16).padStart(2, '0')
   ).join('');
   if (hash !== expected) {
-    return '校验失败：A1PLUGIN.SO 的 SHA-256 与 V1.69 不一致，请重新下载原包。';
+    return '校验失败：A1PLUGIN.SO 的 SHA-256 与 V2.00 不一致，请重新下载原包。';
   }
   const shaText = String.fromCharCode(...new Uint8Array(await sha.arrayBuffer()));
   if (shaText !== expected + '\n') {
     return '校验失败：A1PLUGIN.SHA 内容或换行符被修改（必须为 64 位小写哈希 + Unix LF），请勿用记事本编辑。';
   }
-  return '通过：A1PLUGIN.SO 与 A1PLUGIN.SHA 完全匹配 V1.69！安全弹出存储卡并插卡拔电池冷启即可。';
+  return '通过：A1PLUGIN.SO 与 A1PLUGIN.SHA 完全匹配 V2.00！安全弹出存储卡并插卡拔电池冷启即可（AI 识别另需卡根目录 A1MODELS/ 19 个模型）。';
 }
 
 let seq = 0;
@@ -177,21 +185,26 @@ el('files').onchange = async e => {
   e.target.value = '';
 };
 
-const times = [100, 300, 500, 700, 1000];
-let index = 2;
-let on = true;
-function draw() {
-  const ms = on ? times[index] : 0;
-  el('hud').src = 'images/precap-' + ms + '.svg';
-  const label = on
-    ? '预拍开启，保留最近 ' + (ms / 1000).toFixed(1) + ' 秒（30 fps 约 ' + Math.round(ms * 30 / 1000) + ' 张）。短按切档，长按关闭。'
-    : '预拍已关闭（PRECAP OFF）。短按仍显示 OFF，再次长按 1 秒恢复开启。';
-  el('meaning').textContent = label;
-  el('hud').alt = label;
+let presetMs = 500;
+let on = false;
+function renderPrecap() {
+  el('durSelect').value = String(on ? presetMs : 0);
+  el('meaning').textContent = on
+    ? '预拍已开启：保留最近 ' + (presetMs / 1000).toFixed(1) + ' 秒（30 fps 约 ' + Math.round(presetMs * 30 / 1000) + ' 张），半按快门或逻辑 AF-ON 均可触发。再按一次 C 键即关闭。'
+    : '预拍已关闭（保留 ' + (presetMs / 1000).toFixed(1) + ' 秒预设）。单按未设置 C 键或在「扩展设置」中选择时长即可开启；全时 DMF 与主体识别不受影响。';
 }
-el('short').onclick = () => { if (on) index = (index + 1) % 5; draw(); };
-el('long').onclick = () => { on = !on; draw(); };
-el('reset').onclick = () => { on = true; index = 2; draw(); };
+el('durSelect').onchange = e => {
+  const v = Number(e.target.value);
+  if (v === 0) {
+    on = false;
+  } else {
+    presetMs = v;
+    on = true;
+  }
+  renderPrecap();
+};
+el('toggleC').onclick = () => { on = !on; renderPrecap(); };
+el('reset').onclick = () => { presetMs = 500; on = false; renderPrecap(); };
 </script>
 </body>
 </html>

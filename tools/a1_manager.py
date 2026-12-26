@@ -16,11 +16,11 @@ CLI Subcommands:
   verify-stage1      Verify Stage 1 flash log + RO check + live 5-probe UIPC v4 test
   install-loader     Step 2a: Place /usr/tool/libefence.so (remounts /usr ro)
   enable-loader      Step 2b: Enable /setting/mode/{preload,dmode=3p}
-  install-card       Step 3: Copy A1PLUGIN.SO + A1PLUGIN.SHA to memory card & verify
-  verify-card        Verify A1PLUGIN.SO + A1PLUGIN.SHA on a memory card
+  install-card       Step 3: Copy A1PLUGIN.SO + A1PLUGIN.SHA + A1MODELS/ (19 models) & verify
+  verify-card        Verify A1PLUGIN.SO + A1PLUGIN.SHA (+ A1MODELS/) on a memory card
   disable-card       Create A1PLUGIN.OFF on a memory card (temporarily disables plugin)
   enable-card        Remove A1PLUGIN.OFF / PRECAP.OFF on a memory card
-  fetch-log          Download & decode runtime Pre-Capture AP/CP logs from camera RAM
+  fetch-log          Download & decode runtime Pre-Capture & V2 AI/RT logs from camera RAM
   uninstall-loader   Uninstall Step 1: Remove /setting/mode + /usr/tool/libefence.so
   restore-stage1     Uninstall Step 2: Restore 3 OSPI NOR sectors back to pure stock 4.00
   cleanup            Exact-hash cleanup of any leftover /tmp/jiritsu/libJit.so & tmpfs receipts
@@ -84,6 +84,7 @@ CL_CARD_LOG = b"../../tmp_wbshd/a1cardload.log"
 PRECAP_LOG = b"../../tmp_wbshd/a1-cp-precap-log.bin"
 PRECAP_STATUS = b"../../tmp_wbshd/a1-cp-precap-status.bin"
 PRECAP_UNINSTALL = b"../../tmp_wbshd/a1-cp-precap-uninstall.bin"
+AI_STEP3_STATUS = b"../../tmp_wbshd/a1-p1-step3-status.bin"
 
 
 def sha256(raw: bytes) -> str:
@@ -479,7 +480,7 @@ def cmd_enable_loader(auto_confirm: bool) -> int:
     return 0
 
 
-def cmd_install_card(drive_str: str) -> int:
+def cmd_install_card(drive_str: str, plugin_only: bool = False) -> int:
     manifest = load_manifest()
     root = normalize_drive_path(drive_str)
     if not root.is_dir():
@@ -488,7 +489,7 @@ def cmd_install_card(drive_str: str) -> int:
     so_bytes = load_verified_artifact(manifest, "card_plugin_so")
     sha_bytes = load_verified_artifact(manifest, "card_plugin_sha")
 
-    # Remove stale disable markers? Never silently delete user's .OFF marker; warn instead.
+    # Never silently delete user's .OFF marker; warn instead.
     for marker in ("A1PLUGIN.OFF", "PRECAP.OFF"):
         if (root / marker).exists():
             print(f"[WARN] {root / marker} exists! The plugin will stay disabled until you remove it.")
@@ -496,13 +497,39 @@ def cmd_install_card(drive_str: str) -> int:
     (root / "A1PLUGIN.SO").write_bytes(so_bytes)
     (root / "A1PLUGIN.SHA").write_bytes(sha_bytes)
     print(f"Copied A1PLUGIN.SO ({len(so_bytes):,} B) and A1PLUGIN.SHA ({len(sha_bytes)} B) to {root}")
-    card_verify.check_card(root)
+
+    if not plugin_only and manifest.get("ai_models"):
+        models_dir = root / "A1MODELS"
+        models_dir.mkdir(parents=True, exist_ok=True)
+        copied = 0
+        skipped = 0
+        for name, meta in manifest["ai_models"].items():
+            src = ROOT / meta["path"]
+            if not src.is_file():
+                raise FileNotFoundError(f"Missing required AI model: {meta['path']}")
+            raw = src.read_bytes()
+            if len(raw) != meta["size"] or sha256(raw) != meta["sha256"]:
+                raise RuntimeError(f"INTEGRITY ERROR: local AI model {meta['path']} does not match manifest.json!")
+            dst = models_dir / name
+            if dst.is_file() and dst.stat().st_size == meta["size"] and sha256(dst.read_bytes()) == meta["sha256"]:
+                skipped += 1
+            else:
+                dst.write_bytes(raw)
+                copied += 1
+        print(f"Synced A1MODELS/ ({len(manifest['ai_models'])} models: {copied} copied, {skipped} already up-to-date)")
+        obsolete = [p.name for p in models_dir.iterdir() if p.is_file() and p.name.upper().endswith("_160.BIN")]
+        if obsolete:
+            print(f"[INFO] Obsolete *_160.BIN models detected in {models_dir} (no longer used by V2.00): {', '.join(sorted(obsolete))}")
+        card_verify.check_card(root, require_models=True)
+    else:
+        card_verify.check_card(root, require_models=False)
+
     print("Safely eject the card, insert into your ILCE-1, and perform one battery-pull cold boot.")
     return 0
 
 
-def cmd_verify_card(drive_str: str) -> int:
-    card_verify.check_card(normalize_drive_path(drive_str))
+def cmd_verify_card(drive_str: str, require_models: bool = False) -> int:
+    card_verify.check_card(normalize_drive_path(drive_str), require_models=require_models)
     return 0
 
 
@@ -530,13 +557,14 @@ def cmd_toggle_card_off(drive_str: str, disable: bool) -> int:
 
 def cmd_fetch_log() -> int:
     sdir = make_session_dir("fetch-log")
-    readable = {PRECAP_LOG, PRECAP_STATUS, CL_CARD_LOG}
+    readable = {PRECAP_LOG, PRECAP_STATUS, CL_CARD_LOG, AI_STEP3_STATUS}
     with transport.live_camera() as cam:
         cf = transport.CameraFiles(cam, readable=readable, deletable=set())
         cf.preflight_ilce1_400()
         card_log = cf.read(CL_CARD_LOG)
         ap_log = cf.read(PRECAP_LOG)
         cp_stat = cf.read(PRECAP_STATUS)
+        ai_stat = cf.read(AI_STEP3_STATUS)
 
     if card_log is not None:
         (sdir / "a1cardload.log").write_bytes(card_log)
@@ -561,6 +589,11 @@ def cmd_fetch_log() -> int:
         status_txt = decode_precap.format_status_text(decoded_st)
         (sdir / "cp-status.txt").write_text(status_txt, encoding="utf-8")
         print("\n" + status_txt.strip())
+
+    if ai_stat is not None:
+        (sdir / "a1-p1-step3-status.bin").write_bytes(ai_stat)
+        print(f"\n[OK] Saved V2 AI/RT runtime telemetry ({len(ai_stat):,} B) -> {sdir / 'a1-p1-step3-status.bin'}")
+
     print(f"All files saved to: {sdir}")
     return 0
 
@@ -669,12 +702,13 @@ def interactive_menu() -> int:
     manifest = load_manifest()
     while True:
         print("\n================================================================")
-        print(f"  Sony ILCE-1 (4.00) Pre-Capture & Movie Eye AF ({manifest['plugin_version']})")
+        print(f"  Sony ILCE-1 (4.00) All-in-One Plugin Manager ({manifest['plugin_version']})")
+        print("  Pre-Capture · AI Subject AF · Full-Time DMF · Movie Eye AF")
         print("================================================================")
         print("  [Inspection & Preparation]")
         print("    1. Check USB connection / driver (usb-check)")
         print("    2. Check camera status (Stage 1 + Card-Loader) (status)")
-        print("    3. Verify all local binaries (manifest check)")
+        print("    3. Verify all local binaries & 19 AI models (manifest check)")
         print("  [Installation — Stock ILCE-1 4.00 in Order]")
         print("    4. (Optional) Start 18 MiB read-only NOR backup (backup-nor)")
         print("    5. (Optional) Download & verify NOR backup (fetch-nor-backup)")
@@ -682,12 +716,12 @@ def interactive_menu() -> int:
         print("    7. Step 1b : Verify Stage 1 (after cold boot)")
         print("    8. Step 2a : Install Card Auto-Loader (/usr/tool/libefence.so)")
         print("    9. Step 2b : Enable Card Auto-Loader (after cold boot)")
-        print("   10. Step 3  : Copy & verify plugin files on memory card")
+        print("   10. Step 3  : Copy & verify V2.00 plugin + 19 AI models to card")
         print("  [Card & Diagnostics]")
-        print("   11. Verify plugin files on memory card")
+        print("   11. Verify plugin & AI models on memory card")
         print("   12. Temporarily disable plugin on card (create A1PLUGIN.OFF)")
         print("   13. Re-enable plugin on card (remove A1PLUGIN.OFF)")
-        print("   14. Fetch & decode Pre-Capture runtime logs")
+        print("   14. Fetch & decode runtime logs from camera RAM")
         print("  [Full Uninstall -> Pure Stock 4.00]")
         print("   15. Uninstall 1/2 : Remove Card Auto-Loader")
         print("   16. Uninstall 2/2 : Restore Stage 1 NOR back to pure stock 4.00")
@@ -747,7 +781,7 @@ def interactive_menu() -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="a1_manager.py",
-        description="Sony ILCE-1 (Gen-1, 4.00) Pre-Capture & Movie Eye AF Unified Manager",
+        description="Sony ILCE-1 (Gen-1, 4.00) All-in-One Plugin Manager (Pre-Capture · AI Subject AF · Full-Time DMF · Movie Eye AF)",
     )
     sub = ap.add_subparsers(dest="cmd")
 
@@ -771,16 +805,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("verify-stage1", help="Fetch Stage 1 logs + run RO & live UIPC v4 verification")
 
+    p_ic = sub.add_parser("install-card", help="Step 3: Copy A1PLUGIN.SO + A1PLUGIN.SHA + A1MODELS/ (19 models) to card & verify")
+    p_ic.add_argument("drive", help="Card drive letter or mount path (e.g. E: or /Volumes/UNTITLED)")
+    p_ic.add_argument("--plugin-only", action="store_true", help="Copy only A1PLUGIN.SO + A1PLUGIN.SHA (skip A1MODELS/)")
+
+    p_vc = sub.add_parser("verify-card", help="Verify A1PLUGIN.SO + A1PLUGIN.SHA (+ A1MODELS/) on a memory card")
+    p_vc.add_argument("drive", help="Card drive letter or mount path (e.g. E: or /Volumes/UNTITLED)")
+    p_vc.add_argument("--require-models", action="store_true", help="Fail if A1MODELS/ is missing")
+
     for name, help_txt in (
-        ("install-card", "Step 3: Copy A1PLUGIN.SO + A1PLUGIN.SHA to memory card & verify"),
-        ("verify-card", "Verify A1PLUGIN.SO + A1PLUGIN.SHA on a memory card"),
         ("disable-card", "Create A1PLUGIN.OFF on a memory card"),
         ("enable-card", "Remove A1PLUGIN.OFF / PRECAP.OFF on a memory card"),
     ):
         p = sub.add_parser(name, help=help_txt)
         p.add_argument("drive", help="Card drive letter or mount path (e.g. E: or /Volumes/UNTITLED)")
 
-    sub.add_parser("fetch-log", help="Download & decode Pre-Capture runtime logs from camera RAM")
+    sub.add_parser("fetch-log", help="Download & decode runtime logs from camera RAM")
     sub.add_parser("cleanup", help="Exact-hash cleanup of temporary RAM staging files")
     return ap
 
@@ -810,9 +850,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "enable-loader":
             return cmd_enable_loader(args.yes_i_accept_flash_risk)
         if args.cmd == "install-card":
-            return cmd_install_card(args.drive)
+            return cmd_install_card(args.drive, plugin_only=args.plugin_only)
         if args.cmd == "verify-card":
-            return cmd_verify_card(args.drive)
+            return cmd_verify_card(args.drive, require_models=args.require_models)
         if args.cmd == "disable-card":
             return cmd_toggle_card_off(args.drive, disable=True)
         if args.cmd == "enable-card":

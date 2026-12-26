@@ -1,0 +1,500 @@
+/* Sony ILCE-1 (gen-1) official 4.00 native Setup -> Extension Settings bridge.
+ * Freestanding pure-RAM GOT pointer redirection (zero libc, zero .text writes,
+ * zero RWX, zero .uxc edits), proven end-to-end on 100% stock unmodified A1 4.00
+ * QEMU firmware (Trials 4/5: all 6 rows / 24 options + MENU close; Trial 7: same
+ * persistent /setting/Backup.bin cold-boot recovery without plugin -> 59/59 OK).
+ *
+ * Fail-closed: if any appFw.so / libObj.so ELF header, dictionary count,
+ * instruction fingerprint, stock menu tree header, or GOT slot value mismatches,
+ * touches ZERO firmware memory and returns -1 so the C-key panel stays active. */
+#ifndef A1_UNIFIED_V2_NATIVE_MENU_BRIDGE_H
+#define A1_UNIFIED_V2_NATIVE_MENU_BRIDGE_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+typedef struct {
+    uint32_t (*get_idx)(uint32_t row);
+    int      (*row_enabled)(uint32_t row);
+    int      (*opt_allowed)(uint32_t row, uint32_t idx);
+    int      (*set_idx)(uint32_t row, uint32_t idx);
+    int      (*use_zh)(void);
+} A1NativeMenuOps;
+
+enum {
+    NR_ROWS        = 6,
+    NR_CHOICES     = 23,
+    NR_FIRST_ITEM  = 1436,
+    NR_FIRST_OPT   = 5140,
+    NR_GROUP_ID    = 63,
+    NR_TREE_BYTES  = 0x10ac8u,
+    NR_SETUP_OFF   = 8u + 7u * 0x2158u,
+    NR_EXTRA_OFF   = NR_SETUP_OFF + 16u + 14u * 568u,
+
+    /* Private pseudo-RIDs in 0x02xxxxxx string namespace (0 hits in stock appFw.so). */
+    NR_RID_BASE    = 0x02FFFF10u,
+    NR_RID_GROUP   = NR_RID_BASE,
+    NR_RID_TITLE0  = NR_RID_BASE + 1u,
+    NR_RID_OPT0    = NR_RID_BASE + 7u,
+    NR_RID_END     = NR_RID_BASE + 30u,
+
+    /* ILCE-1 4.00 appFw.so ELF RVAs (SHA-256 3363623b...). */
+    NR_RVA_PLT_LO          = 0x01360fe0u,
+    NR_RVA_PLT_HI          = 0x01364490u,
+    NR_RVA_FIND_SETTING    = 0x018952fcu,
+    NR_RVA_INS_SETTING     = 0x019429d8u,
+    NR_RVA_INS_OPTION      = 0x01942c2cu,
+    NR_RVA_INS_PARENT      = 0x0194357cu,
+    NR_RVA_STOCK_TREE      = 0x047df618u,
+    NR_RVA_GOT_TREE        = 0x05062d70u,
+    NR_RVA_GOT_SETSTR_RID  = 0x0509ff38u,
+    NR_RVA_DICT_OPT        = 0x06a41668u,
+    NR_RVA_DICT_PARENT     = 0x06a41728u,
+    NR_RVA_DICT_SETTING    = 0x06a41758u,
+    NR_RVA_DICT_NONSET     = 0x06a41788u,
+
+    /* ILCE-1 4.00 libObj.so ResourceManager singleton RVA & zh-CN font ID. */
+    NR_LIBOBJ_RM_PTR_RVA   = 0x002d2168u,
+    NR_FONT_ZH_CN_ID       = 0x02066003u,
+
+    /* Linux AArch64 constants (freestanding). */
+    NR_SYS_MPROTECT        = 226,
+    NR_PROT_READ           = 1,
+    NR_PROT_WRITE          = 2,
+    NR_PT_LOAD             = 1u,
+    NR_PT_GNU_RELRO        = 0x6474e552u,
+    NR_PF_X                = 1u,
+    NR_PF_W                = 2u,
+};
+
+typedef struct {
+    uint8_t  e_ident[16];
+    uint16_t e_type;
+    uint16_t e_machine;
+    uint32_t e_version;
+    uint64_t e_entry;
+    uint64_t e_phoff;
+    uint64_t e_shoff;
+    uint32_t e_flags;
+    uint16_t e_ehsize;
+    uint16_t e_phentsize;
+    uint16_t e_phnum;
+    uint16_t e_shentsize;
+    uint16_t e_shnum;
+    uint16_t e_shstrndx;
+} NrElf64Ehdr;
+
+typedef struct {
+    uint32_t p_type;
+    uint32_t p_flags;
+    uint64_t p_offset;
+    uint64_t p_vaddr;
+    uint64_t p_paddr;
+    uint64_t p_filesz;
+    uint64_t p_memsz;
+    uint64_t p_align;
+} NrElf64Phdr;
+
+typedef uint32_t (*nr_get_fn)(void);
+typedef uint32_t (*nr_set_fn)(uint32_t);
+typedef void     (*nr_insert_fn)(uintptr_t, void *, void *);
+typedef uintptr_t(*nr_find_fn)(uintptr_t, uint32_t);
+typedef void     (*nr_setstr_rid_fn)(void *, uint32_t);
+typedef void     (*nr_setstr_cstr_fn)(void *, const char *);
+
+typedef struct { uint32_t id, pad; void *row; } NrPair;
+typedef struct { uint32_t option, owner; } NrParent;
+typedef struct { uint32_t u[48]; } NrRow;
+typedef struct { uint32_t u[44]; } NrOption;
+
+static const uint32_t g_nr_row_sizes[NR_ROWS] = { 6, 2, 9, 2, 2, 2 };
+static const uint32_t g_nr_row_base[NR_ROWS + 1] = { 0, 6, 8, 17, 19, 21, 23 };
+
+static const char *const g_nr_str_zh[30] = {
+    "\xe6\x89\xa9\xe5\xb1\x95\xe8\xae\xbe\xe7\xbd\xae", /* 扩展设置 */
+    "\xe9\xa2\x84\xe6\x8b\x8d\xe6\x97\xb6\xe9\x95\xbf", /* 预拍时长 */
+    "\xe4\xb8\xbb\xe4\xbd\x93\xe8\xaf\x86\xe5\x88\xab", /* 主体识别 */
+    "\xe8\xaf\x86\xe5\x88\xab\xe5\xaf\xb9\xe8\xb1\xa1", /* 识别对象 */
+    "\xe8\xaf\x86\xe5\x88\xab\xe9\x80\x9f\xe5\xba\xa6", /* 识别速度 */
+    "\xe8\xbf\xbd\xe8\xb8\xaa\xe7\x9f\xab\xe6\xad\xa3", /* 追踪矫正 */
+    "\xe5\x85\xa8\xe6\x97\xb6 DMF",                     /* 全时 DMF */
+    "\xe5\x85\xb3\xe9\x97\xad",                         /* 关闭 */
+    "0.1\xe7\xa7\x92",                                  /* 0.1秒 */
+    "0.3\xe7\xa7\x92",                                  /* 0.3秒 */
+    "0.5\xe7\xa7\x92",                                  /* 0.5秒 */
+    "0.7\xe7\xa7\x92",                                  /* 0.7秒 */
+    "1.0\xe7\xa7\x92",                                  /* 1.0秒 */
+    "\xe5\x85\xb3",                                     /* 关 */
+    "\xe5\xbc\x80",                                     /* 开 */
+    "\xe8\x87\xaa\xe5\x8a\xa8",                         /* 自动 */
+    "\xe9\x9a\x8f\xe7\x9b\xb8\xe6\x9c\xba",             /* 随相机 */
+    "\xe9\xb8\x9f\xe7\xb1\xbb",                         /* 鸟类 */
+    "\xe4\xba\xba",                                     /* 人 */
+    "\xe5\x8a\xa8\xe7\x89\xa9",                         /* 动物 */
+    "\xe6\x98\x86\xe8\x99\xab",                         /* 昆虫 */
+    "\xe9\xa3\x9e\xe6\x9c\xba",                         /* 飞机 */
+    "\xe6\xb1\xbd\xe8\xbd\xa6",                         /* 汽车 */
+    "\xe7\x81\xab\xe8\xbd\xa6",                         /* 火车 */
+    "\xe6\xa0\x87\xe5\x87\x86",                         /* 标准 */
+    "\xe9\xab\x98\xe7\xb2\xbe\xe5\xba\xa6",             /* 高精度 */
+    "\xe5\x8e\x9f\xe5\x8e\x82\xe8\xb7\x9f\xe8\xb8\xaa", /* 原厂跟踪 */
+    "\xe5\xae\x9e\xe9\xaa\x8c\xe8\xb7\x9f\xe8\xb8\xaa", /* 实验跟踪 */
+    "\xe5\x85\xb3",                                     /* 关 */
+    "\xe5\xbc\x80",                                     /* 开 */
+};
+
+static const char *const g_nr_str_en[30] = {
+    "Extension",
+    "Pre-Capture", "Subject AI", "Subject", "AI Speed", "RT Assist", "Full-Time DMF",
+    "Off", "0.1s", "0.3s", "0.5s", "0.7s", "1.0s",
+    "Off", "On",
+    "Auto", "Camera", "Bird", "Human", "Animal", "Insect", "Plane", "Car", "Train",
+    "Normal", "Hi-Res",
+    "Native", "Experimental",
+    "Off", "On",
+};
+
+static uint8_t  g_nr_menu_tree[NR_TREE_BYTES] __attribute__((aligned(16)));
+static NrRow    g_nr_rows[NR_ROWS] __attribute__((aligned(16)));
+static NrOption g_nr_opts[NR_ROWS][9] __attribute__((aligned(16)));
+static NrPair   g_nr_item_pairs[NR_ROWS];
+static NrPair   g_nr_opt_pairs[NR_CHOICES];
+static NrParent g_nr_parents[NR_CHOICES];
+
+static A1NativeMenuOps   g_nr_ops;
+static uintptr_t         g_nr_appfw_base;
+static uintptr_t         g_nr_libobj_base;
+static nr_setstr_rid_fn  g_nr_orig_setstr_rid;
+static nr_setstr_cstr_fn g_nr_orig_setstr_cstr;
+static uint32_t          g_nr_installed;
+static uint32_t          g_nr_commits[NR_ROWS];
+static uint32_t          g_nr_str_hits;
+
+typedef struct {
+    uintptr_t base;
+    uintptr_t relro_lo;
+    uintptr_t relro_hi;
+    uintptr_t rw_lo;
+    uintptr_t rw_hi;
+    uintptr_t rx_lo;
+    uintptr_t rx_hi;
+} NrElfBounds;
+
+static inline uint32_t nr_rd32(const uint8_t *p) {
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
+static inline void nr_wr32(uint8_t *p, uint32_t v) {
+    memcpy(p, &v, 4);
+}
+
+static inline void nr_wr64(uint32_t *u, uint32_t byte_off, uintptr_t v) {
+    memcpy((uint8_t *)u + byte_off, &v, sizeof(v));
+}
+
+static int nr_parse_appfw_elf(uintptr_t base, NrElfBounds *out) {
+    memset(out, 0, sizeof(*out));
+    if (!base || (base & 4095u)) return 0;
+    const NrElf64Ehdr *eh = (const NrElf64Ehdr *)base;
+    if (eh->e_ident[0] != 0x7fu || eh->e_ident[1] != 'E' ||
+        eh->e_ident[2] != 'L'  || eh->e_ident[3] != 'F' ||
+        eh->e_ident[4] != 2u   || eh->e_machine != 183u ||
+        eh->e_phentsize != sizeof(NrElf64Phdr) ||
+        eh->e_phnum == 0u || eh->e_phnum > 64u ||
+        eh->e_phoff < sizeof(NrElf64Ehdr) || eh->e_phoff > 4096u) {
+        return 0;
+    }
+    out->base = base;
+    const NrElf64Phdr *ph = (const NrElf64Phdr *)(base + (uintptr_t)eh->e_phoff);
+    for (uint16_t i = 0; i < eh->e_phnum; i++) {
+        if (ph[i].p_type == NR_PT_GNU_RELRO) {
+            out->relro_lo = base + (uintptr_t)ph[i].p_vaddr;
+            out->relro_hi = (out->relro_lo + (uintptr_t)ph[i].p_memsz + 4095u) & ~(uintptr_t)4095u;
+        } else if (ph[i].p_type == NR_PT_LOAD) {
+            uintptr_t lo = base + (uintptr_t)ph[i].p_vaddr;
+            uintptr_t hi = lo + (uintptr_t)ph[i].p_memsz;
+            if ((ph[i].p_flags & NR_PF_X) != 0u) {
+                if (!out->rx_lo || lo < out->rx_lo) out->rx_lo = lo;
+                if (hi > out->rx_hi) out->rx_hi = hi;
+            } else if ((ph[i].p_flags & NR_PF_W) != 0u) {
+                if (!out->rw_lo || lo < out->rw_lo) out->rw_lo = lo;
+                if (hi > out->rw_hi) out->rw_hi = hi;
+            }
+        }
+    }
+    return (out->rw_lo && out->rw_hi > out->rw_lo && out->relro_lo && out->relro_hi > out->relro_lo) ? 1 : 0;
+}
+
+static int nr_is_zh_cn(void) {
+    if (g_nr_ops.use_zh) return g_nr_ops.use_zh();
+    if (!g_nr_libobj_base) return 1;
+    const uint8_t *rm = *(const uint8_t *volatile *)(g_nr_libobj_base + NR_LIBOBJ_RM_PTR_RVA);
+    if (!rm || ((uintptr_t)rm & 7u) || !*(void *const *)(rm + 0x20) || rm[0x41] != 1 ||
+        !rm[0x40] || rm[0x40] > 32 || *(const uint8_t *const *)(rm + 0x38) != rm + 0x90)
+        return 1;
+    for (uint32_t i = 0; i < rm[0x40]; i++) {
+        if (nr_rd32(rm + 0x90 + 4u * i) == NR_FONT_ZH_CN_ID) return 1;
+    }
+    return 0;
+}
+
+static void nr_set_string_rid_hook(void *sprite, uint32_t rid) {
+    if (rid >= NR_RID_BASE && rid < NR_RID_END && g_nr_orig_setstr_cstr) {
+        uint32_t idx = rid - NR_RID_BASE;
+        const char *s = nr_is_zh_cn() ? g_nr_str_zh[idx] : g_nr_str_en[idx];
+        __atomic_add_fetch(&g_nr_str_hits, 1u, __ATOMIC_RELAXED);
+        g_nr_orig_setstr_cstr(sprite, s);
+        return;
+    }
+    if (g_nr_orig_setstr_rid) {
+        g_nr_orig_setstr_rid(sprite, rid);
+    }
+}
+
+static uint32_t nr_unlocked(void) { return 0; }
+
+static uint32_t nr_row_en(uint32_t r) {
+    if (!g_nr_ops.row_enabled) return 1u;
+    return g_nr_ops.row_enabled(r) ? 1u : 0u;
+}
+
+static uint32_t nr_get_cb(uint32_t r) {
+    if (!g_nr_ops.get_idx) return 0u;
+    uint32_t v = g_nr_ops.get_idx(r);
+    return (v < g_nr_row_sizes[r]) ? v : 0u;
+}
+
+static uint32_t nr_set_cb(uint32_t r, uint32_t idx) {
+    if (idx < g_nr_row_sizes[r] && g_nr_ops.set_idx) {
+        if (g_nr_ops.set_idx(r, idx)) {
+            __atomic_add_fetch(&g_nr_commits[r], 1u, __ATOMIC_RELAXED);
+        }
+    }
+    return 0u;
+}
+
+static uint32_t nr_apply_cb(uint32_t r, uint32_t opt_id) {
+    if (opt_id >= NR_FIRST_OPT && opt_id < NR_FIRST_OPT + NR_CHOICES) {
+        uint32_t k = opt_id - NR_FIRST_OPT;
+        if (g_nr_parents[k].owner == NR_FIRST_ITEM + r) {
+            uint32_t idx = k - g_nr_row_base[r];
+            if (idx < g_nr_row_sizes[r]) (void)nr_set_cb(r, idx);
+        }
+    }
+    return 0u;
+}
+
+static uint32_t nr_opt_en(uint32_t r, uint32_t idx) {
+    if (!g_nr_ops.opt_allowed) return 1u;
+    return g_nr_ops.opt_allowed(r, idx) ? 1u : 0u;
+}
+
+#define NR_ROW_CB(N) \
+    static uint32_t nr_en_##N(void) { return nr_row_en(N); } \
+    static uint32_t nr_get_##N(void) { return nr_get_cb(N); } \
+    static uint32_t nr_set_##N(uint32_t v) { return nr_set_cb(N, v); } \
+    static uint32_t nr_sel_##N(uint32_t id) { return nr_apply_cb(N, id); }
+NR_ROW_CB(0) NR_ROW_CB(1) NR_ROW_CB(2) NR_ROW_CB(3) NR_ROW_CB(4) NR_ROW_CB(5)
+#undef NR_ROW_CB
+
+static const nr_get_fn g_nr_en_fns[NR_ROWS]  = { nr_en_0,  nr_en_1,  nr_en_2,  nr_en_3,  nr_en_4,  nr_en_5 };
+static const nr_get_fn g_nr_get_fns[NR_ROWS] = { nr_get_0, nr_get_1, nr_get_2, nr_get_3, nr_get_4, nr_get_5 };
+static const nr_set_fn g_nr_set_fns[NR_ROWS] = { nr_set_0, nr_set_1, nr_set_2, nr_set_3, nr_set_4, nr_set_5 };
+static const nr_set_fn g_nr_sel_fns[NR_ROWS] = { nr_sel_0, nr_sel_1, nr_sel_2, nr_sel_3, nr_sel_4, nr_sel_5 };
+
+#define NR_OPT_CB(K, R, J) static uint32_t nr_oen_##K(void) { return nr_opt_en(R, J); }
+NR_OPT_CB(0,0,0)  NR_OPT_CB(1,0,1)  NR_OPT_CB(2,0,2)  NR_OPT_CB(3,0,3)  NR_OPT_CB(4,0,4)  NR_OPT_CB(5,0,5)
+NR_OPT_CB(6,1,0)  NR_OPT_CB(7,1,1)
+NR_OPT_CB(8,2,0)  NR_OPT_CB(9,2,1)  NR_OPT_CB(10,2,2) NR_OPT_CB(11,2,3) NR_OPT_CB(12,2,4) NR_OPT_CB(13,2,5)
+NR_OPT_CB(14,2,6) NR_OPT_CB(15,2,7) NR_OPT_CB(16,2,8)
+NR_OPT_CB(17,3,0) NR_OPT_CB(18,3,1)
+NR_OPT_CB(19,4,0) NR_OPT_CB(20,4,1)
+NR_OPT_CB(21,5,0) NR_OPT_CB(22,5,1)
+#undef NR_OPT_CB
+
+static const nr_get_fn g_nr_opt_en_fns[NR_CHOICES] = {
+    nr_oen_0,  nr_oen_1,  nr_oen_2,  nr_oen_3,  nr_oen_4,  nr_oen_5,
+    nr_oen_6,  nr_oen_7,
+    nr_oen_8,  nr_oen_9,  nr_oen_10, nr_oen_11, nr_oen_12, nr_oen_13,
+    nr_oen_14, nr_oen_15, nr_oen_16,
+    nr_oen_17, nr_oen_18,
+    nr_oen_19, nr_oen_20,
+    nr_oen_21, nr_oen_22,
+};
+
+/* Patch a single 8-byte GOT data pointer in appFw.so's non-executable RW/RELRO segment.
+ * Strictly forbids PF_X pages and restores PROT_READ immediately if inside PT_GNU_RELRO. */
+static int nr_patch_data_ptr(const NrElfBounds *e, uintptr_t slot_addr,
+                             uintptr_t expected, uintptr_t replacement) {
+    if (slot_addr < e->rw_lo || slot_addr + sizeof(uintptr_t) > e->rw_hi) return 0;
+    if (e->rx_hi > e->rx_lo && slot_addr < e->rx_hi && slot_addr + sizeof(uintptr_t) > e->rx_lo) return 0;
+    if ((slot_addr & 7u) != 0u) return 0;
+    uintptr_t cur = __atomic_load_n((const uintptr_t *)slot_addr, __ATOMIC_ACQUIRE);
+    if (cur != expected) return 0;
+
+    int in_relro = (slot_addr >= e->relro_lo && slot_addr + sizeof(uintptr_t) <= e->relro_hi);
+    if (!in_relro) {
+        __atomic_store_n((uintptr_t *)slot_addr, replacement, __ATOMIC_RELEASE);
+        return 1;
+    }
+
+    uintptr_t page = slot_addr & ~(uintptr_t)4095u;
+    if (sc6(NR_SYS_MPROTECT, (i64)page, 4096, NR_PROT_READ | NR_PROT_WRITE, 0, 0, 0) != 0) return 0;
+    __atomic_store_n((uintptr_t *)slot_addr, replacement, __ATOMIC_RELEASE);
+    i64 rc = sc6(NR_SYS_MPROTECT, (i64)page, 4096, NR_PROT_READ, 0, 0, 0);
+    return (rc == 0) ? 1 : 0;
+}
+
+static void nr_build_descriptors(void) {
+    memset(g_nr_rows, 0, sizeof(g_nr_rows));
+    memset(g_nr_opts, 0, sizeof(g_nr_opts));
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < NR_ROWS; i++) {
+        uint32_t *a = g_nr_rows[i].u;
+        uint32_t title_rid = NR_RID_TITLE0 + i;
+        g_nr_item_pairs[i] = (NrPair){ NR_FIRST_ITEM + i, 0u, &g_nr_rows[i] };
+        a[0] = title_rid;
+        a[1] = a[2] = a[4] = ~0u;
+        a[3] = title_rid;
+        a[5] = 0x968u;
+        a[6] = a[7] = 0x20000001u;
+        a[8] = 0x2d2u;
+        a[9] = 0x487u;
+        a[10] = 0x101u;
+        for (uint32_t j = 11; j < 20; j++) a[j] = 0x10001u;
+        a[20] = g_nr_row_sizes[i];
+        nr_wr64(a, 88u, (uintptr_t)g_nr_opts[i]);
+        a[24] = ~0u;
+        a[25] = 0x308au;
+        a[26] = a[46] = 0x405du;
+        a[47] = 0x968u;
+        nr_wr64(a, 112u, (uintptr_t)g_nr_en_fns[i]);
+        nr_wr64(a, 120u, (uintptr_t)g_nr_get_fns[i]);
+        nr_wr64(a, 128u, (uintptr_t)g_nr_set_fns[i]);
+        nr_wr64(a, 136u, (uintptr_t)g_nr_sel_fns[i]);
+        nr_wr64(a, 168u, (uintptr_t)nr_unlocked);
+
+        for (uint32_t j = 0; j < g_nr_row_sizes[i]; j++, k++) {
+            uint32_t *v = g_nr_opts[i][j].u;
+            uint32_t opt_rid = NR_RID_OPT0 + k;
+            g_nr_opt_pairs[k] = (NrPair){ NR_FIRST_OPT + k, 0u, &g_nr_opts[i][j] };
+            g_nr_parents[k]   = (NrParent){ NR_FIRST_OPT + k, NR_FIRST_ITEM + i };
+            v[0] = NR_FIRST_OPT + k;
+            v[1] = opt_rid;
+            v[2] = v[4] = ~0u;
+            v[3] = opt_rid;
+            v[5] = 0x487u;
+            v[6] = 0x101u;
+            for (uint32_t t = 7; t < 16; t++) v[t] = 0x10001u;
+            for (uint32_t t = 16; t < 20; t++) v[t] = ~0u;
+            nr_wr64(v, 80u, (uintptr_t)g_nr_opt_en_fns[k]);
+            v[22] = j;
+            v[23] = 0x308au;
+            v[24] = v[40] = 0x405du;
+            nr_wr64(v, 144u, (uintptr_t)nr_unlocked);
+        }
+    }
+}
+
+/* Attempt to install the native Setup -> Extension Settings menu using pre-resolved
+ * appFw.so and libObj.so load bases.
+ * Returns:
+ *   1  = installed (or already installed)
+ *   0  = dictionaries not initialized yet (retry later)
+ *  -1  = fingerprint mismatch / fail-closed (never retry; C-key panel stays active) */
+static int a1_native_menu_try_install_bases(uintptr_t appfw_base, uintptr_t libobj_base,
+                                            const A1NativeMenuOps *ops) {
+    if (__atomic_load_n(&g_nr_installed, __ATOMIC_ACQUIRE)) return 1;
+    if (!ops || !ops->get_idx || !ops->set_idx || !appfw_base || !libobj_base) return -1;
+
+    NrElfBounds e;
+    if (!nr_parse_appfw_elf(appfw_base, &e)) return -1;
+    uintptr_t b = e.base;
+
+    uintptr_t cnt_opt = *(volatile uintptr_t *)(b + NR_RVA_DICT_OPT + 40u);
+    uintptr_t cnt_set = *(volatile uintptr_t *)(b + NR_RVA_DICT_SETTING + 40u);
+    uintptr_t cnt_par = *(volatile uintptr_t *)(b + NR_RVA_DICT_PARENT + 40u);
+    uintptr_t cnt_non = *(volatile uintptr_t *)(b + NR_RVA_DICT_NONSET + 40u);
+    if (cnt_opt == 0u || cnt_set == 0u || cnt_par == 0u || cnt_non == 0u) return 0;
+
+    if (cnt_opt != 5140u || cnt_set != 1338u || cnt_par != 5140u || cnt_non != 98u) return -1;
+    if (*(const uint32_t *)(b + NR_RVA_INS_SETTING) != 0xa9bc7bfdu ||
+        *(const uint32_t *)(b + NR_RVA_INS_PARENT)  != 0xa9bc7bfdu) return -1;
+
+    uintptr_t got_tree_val = *(const uintptr_t *)(b + NR_RVA_GOT_TREE);
+    if (got_tree_val != b + NR_RVA_STOCK_TREE) return -1;
+
+    const uint8_t *stock_tree = (const uint8_t *)got_tree_val;
+    if (nr_rd32(stock_tree) != 8u ||
+        nr_rd32(stock_tree + NR_SETUP_OFF) != 7u ||
+        nr_rd32(stock_tree + NR_SETUP_OFF + 8u) != 14u ||
+        nr_rd32(stock_tree + NR_EXTRA_OFF - 568u) != 61u ||
+        nr_rd32(stock_tree + NR_EXTRA_OFF - 568u + 16u) != 1025u) return -1;
+    uintptr_t vis_ptr = 0;
+    memcpy(&vis_ptr, stock_tree + NR_EXTRA_OFF - 568u + 24u, sizeof(vis_ptr));
+    if (!vis_ptr) return -1;
+    for (uint32_t i = 0; i < 568u; i++) {
+        if (stock_tree[NR_EXTRA_OFF + i] != 0u) return -1;
+    }
+
+    void *sym_rid  = dlsym(RTLD_DEFAULT, "_ZN2ux6gfxeng10TextSprite9setStringEj");
+    void *sym_cstr = dlsym(RTLD_DEFAULT, "_ZN2ux6gfxeng10TextSprite9setStringEPKc");
+    if (!sym_rid || !sym_cstr) return -1;
+
+    uintptr_t got_rid_slot = b + NR_RVA_GOT_SETSTR_RID;
+    uintptr_t got_rid_cur  = *(const uintptr_t *)got_rid_slot;
+    int rid_ok = (got_rid_cur == (uintptr_t)sym_rid) ||
+                 (got_rid_cur >= b + NR_RVA_PLT_LO && got_rid_cur < b + NR_RVA_PLT_HI);
+    if (!rid_ok) return -1;
+
+    memcpy(g_nr_menu_tree, stock_tree, NR_TREE_BYTES);
+    nr_wr32(g_nr_menu_tree + NR_SETUP_OFF + 8u, 15u);
+    uint8_t *grp = g_nr_menu_tree + NR_EXTRA_OFF;
+    nr_wr32(grp + 0u, NR_GROUP_ID);
+    nr_wr32(grp + 4u, NR_RID_GROUP);
+    nr_wr32(grp + 8u, NR_ROWS);
+    for (uint32_t i = 0; i < NR_ROWS; i++) {
+        uint8_t *item = grp + 16u + i * 24u;
+        nr_wr32(item + 0u, NR_FIRST_ITEM + i);
+        memcpy(item + 8u, stock_tree + NR_EXTRA_OFF - 568u + 24u, 8u);
+    }
+
+    g_nr_ops = *ops;
+    g_nr_appfw_base = b;
+    g_nr_libobj_base = libobj_base;
+    g_nr_orig_setstr_rid  = (nr_setstr_rid_fn)sym_rid;
+    g_nr_orig_setstr_cstr = (nr_setstr_cstr_fn)sym_cstr;
+    nr_build_descriptors();
+
+    if (!nr_patch_data_ptr(&e, got_rid_slot, got_rid_cur, (uintptr_t)nr_set_string_rid_hook)) {
+        return -1;
+    }
+
+    ((nr_insert_fn)(b + NR_RVA_INS_OPTION))(b + NR_RVA_DICT_OPT, g_nr_opt_pairs, g_nr_opt_pairs + NR_CHOICES);
+    ((nr_insert_fn)(b + NR_RVA_INS_PARENT))(b + NR_RVA_DICT_PARENT, g_nr_parents, g_nr_parents + NR_CHOICES);
+    ((nr_insert_fn)(b + NR_RVA_INS_SETTING))(b + NR_RVA_DICT_SETTING, g_nr_item_pairs, g_nr_item_pairs + NR_ROWS);
+    if (*(volatile uintptr_t *)(b + NR_RVA_DICT_OPT + 40u) != (5140u + NR_CHOICES) ||
+        *(volatile uintptr_t *)(b + NR_RVA_DICT_SETTING + 40u) != (1338u + NR_ROWS) ||
+        *(volatile uintptr_t *)(b + NR_RVA_DICT_PARENT + 40u) != (5140u + NR_CHOICES)) {
+        (void)nr_patch_data_ptr(&e, got_rid_slot, (uintptr_t)nr_set_string_rid_hook, got_rid_cur);
+        return -1;
+    }
+    for (uint32_t i = 0; i < NR_ROWS; i++) {
+        if (((nr_find_fn)(b + NR_RVA_FIND_SETTING))(0u, NR_FIRST_ITEM + i) != (uintptr_t)&g_nr_rows[i]) {
+            (void)nr_patch_data_ptr(&e, got_rid_slot, (uintptr_t)nr_set_string_rid_hook, got_rid_cur);
+            return -1;
+        }
+    }
+
+    if (!nr_patch_data_ptr(&e, b + NR_RVA_GOT_TREE, got_tree_val, (uintptr_t)g_nr_menu_tree)) {
+        (void)nr_patch_data_ptr(&e, got_rid_slot, (uintptr_t)nr_set_string_rid_hook, got_rid_cur);
+        return -1;
+    }
+
+    __atomic_store_n(&g_nr_installed, 1u, __ATOMIC_RELEASE);
+    return 1;
+}
+
+#endif /* A1_UNIFIED_V2_NATIVE_MENU_BRIDGE_H */

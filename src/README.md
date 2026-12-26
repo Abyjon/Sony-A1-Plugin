@@ -19,16 +19,20 @@ src/
 ├── cardload/                    # 第 2 层：单进程卡端自动加载器
 │   ├── a1_card_loader.c         # /usr/tool/libefence.so（零 libc + FIPS 180-4 SHA-256）
 │   └── a1_cardload_admin.c      # status / place / enable / uninstall 管理模块
-├── precap/                      # 第 3 层：30 fps 预拍摄 + 视频眼部 AF 插件
+├── precap/                      # 第 3 层（CP Page 0 引擎与纯预拍参考版源码）
 │   ├── cp_precap/
 │   │   ├── precap_abi.h         # AP <-> CP 共享控制块与 5 档窗口 ABI
 │   │   ├── stubs.S              # CP 2 处 4 B bl 钩子跳板
 │   │   ├── engine.c             # CP 30 fps 环形缓冲滚动 / 驱逐 / 提交引擎
 │   │   └── link.ld              # CP VA 0x0010A000 链接脚本
-│   └── ap_precap_live.c         # AP 常驻主控、HUD 绘制、视频眼部 AF、状态/卸载模块
-└── hud-preview/                 # 离线 HUD 示意图生成器（电脑端）
+│   └── ap_precap_live.c         # 纯预拍 + 视频眼部 AF 独立版参考源码（V1.69）
+├── unified/                     # 第 3 层（V2.00 整合插件完整源码）
+│   ├── ap/                      # AArch64 整合主控：预拍(S1+AF-ON)、原生菜单桥、AI 推理/竖拍旋正/ROI、全时 DMF 同步
+│   ├── cp_ai_p1/                # CP Page 1 (0x0010B000)：AI 候选注入与实时跟踪联动引擎
+│   └── cp_h10/                  # CP Page 2 (0x00113000)：H10 原生 STAPLE 重锚 + AF-S/AF-C 全时 DMF 引擎
+└── hud-preview/                 # 早期 V1.69 离线 HUD 示意图生成器参考源码（电脑端）
     ├── precap_display.h         # 摘自 ap_precap_live.c 的 HUD 字形与布局逻辑
-    └── preview.c                # 生成 images/precap-*.svg 的独立命令行工具
+    └── preview.c                # 生成早期 V1.69 precap-*.svg 的独立命令行工具
 ```
 
 ---
@@ -43,10 +47,10 @@ src/
 ### 关于 Stage 1 扇区头文件（`sector_blobs.h`）
 为遵守版权规范，本仓库源码目录不包含索尼官方固件二进制。如需从源码重新编译 `stage1_flash_launcher.c`，请从您自己合法获取的索尼官方 **ILCE-1 4.00** 固件（`BODYDATA.DAT`）解包提取 `cpapp-b.bin` 与 `partinf.conf`，截取对应 3 个 4 KiB 扇区（`0x000000`、`0x317000`、`0xE39000`）并叠加编译出的 `uipc_v4.bin` 生成 `sector_blobs.h`，其原厂与补丁 MD5 须严格匹配 `firmware/manifest.json`。
 
-### 重新生成 HUD 示意图
-在仓库根目录运行：
+### 早期 V1.69 HUD 示意图参考生成器
+如需测试早期纯预拍版 HUD 渲染，可在仓库根目录运行：
 ```bash
 zig cc -O1 src/hud-preview/preview.c -o preview.exe
 ./preview.exe
 ```
-即可重新生成 `images/precap-{0,100,300,500,700,1000}.svg`。
+*(V2.00 整合版已改为直接使用原生 `MENU → 设置 → 扩展设置` 菜单，详见 `images/menu-extension-*.png`。)*

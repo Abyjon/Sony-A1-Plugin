@@ -1,7 +1,7 @@
 {
   "project": "Sony-A1-Plugin",
-  "release_version": "1.02",
-  "plugin_version": "V1.69",
+  "release_version": "2.00",
+  "plugin_version": "V2.00",
   "target_model": "Sony ILCE-1 (Gen-1)",
   "target_firmware": "4.00",
   "device_info": {
@@ -99,13 +99,110 @@
     },
     "card_plugin_so": {
       "path": "card-files/A1PLUGIN.SO",
-      "size": 49656,
-      "sha256": "d0aa5a5228378157ca03d28937efdf0f81d49ec873c71210adb5590b53b57774"
+      "size": 604640,
+      "sha256": "a11c789d35ff67f2b1018e219a27b0f32c0b807ab6a4afaf401dc85d394d98d8"
     },
     "card_plugin_sha": {
       "path": "card-files/A1PLUGIN.SHA",
       "size": 65,
-      "sha256": "8a377ca11ff3984967d4823b3d69320f87ebf6baa3487fa8d145e61be98c494a"
+      "sha256": "ef0f2052cc1de3ef75af314117bc980fc6029bf345c04d51266b1337ce0d66e2"
+    }
+  },
+  "ai_models": {
+    "A1YOLO2.BIN": {
+      "path": "card-files/A1MODELS/A1YOLO2.BIN",
+      "size": 2706768,
+      "sha256": "cc07d7811f35534530b0db74e9e06bceb8da0b4bf0b99f900f1bd43d66e62bc1"
+    },
+    "BIRD_V6.BIN": {
+      "path": "card-files/A1MODELS/BIRD_V6.BIN",
+      "size": 2492416,
+      "sha256": "fff66b0ee844b4d25bd3db3eebb21b01f96a40ac40299d4c79b5f32e15484228"
+    },
+    "BIRD_L0_V6.BIN": {
+      "path": "card-files/A1MODELS/BIRD_L0_V6.BIN",
+      "size": 45776,
+      "sha256": "9f1d32eb99ac9c6bebf48e777f8932a9c30853ca60938a8edf645dd7fa18ac35"
+    },
+    "BIRD_L0_FAST7.BIN": {
+      "path": "card-files/A1MODELS/BIRD_L0_FAST7.BIN",
+      "size": 200080,
+      "sha256": "e5f15bb174fff2202c605f08978cd435a8b43463e8cc85a6eb5ab0285c9f5bc5"
+    },
+    "HUMAN_V6.BIN": {
+      "path": "card-files/A1MODELS/HUMAN_V6.BIN",
+      "size": 2492416,
+      "sha256": "d24713e4c32ad3ec899a944444b001a606717359ddf98799db0b87a12f861103"
+    },
+    "HUMAN_L0_V6.BIN": {
+      "path": "card-files/A1MODELS/HUMAN_L0_V6.BIN",
+      "size": 45776,
+      "sha256": "09b3c5b875a1cd3b56b4297784b70111753fae3dbff31711fcd347f112e8e771"
+    },
+    "HUMAN_L0_FAST7.BIN": {
+      "path": "card-files/A1MODELS/HUMAN_L0_FAST7.BIN",
+      "size": 200080,
+      "sha256": "34195f9fbf53d0179d8e7505d3fb154520caf8b457e21bcda6e62e0517927092"
+    },
+    "ANIMAL_V6.BIN": {
+      "path": "card-files/A1MODELS/ANIMAL_V6.BIN",
+      "size": 2492416,
+      "sha256": "11ea365f0a2d9faa905b5726247113140447d1017468e7b9f5535ead93466173"
+    },
+    "ANIMAL_L0_V6.BIN": {
+      "path": "card-files/A1MODELS/ANIMAL_L0_V6.BIN",
+      "size": 45776,
+      "sha256": "a356e10a3b1112bd7510edc5b6a7ffacf7ee4fd9d5bc23b12809228682143340"
+    },
+    "ANIMAL_L0_FAST7.BIN": {
+      "path": "card-files/A1MODELS/ANIMAL_L0_FAST7.BIN",
+      "size": 200080,
+      "sha256": "ea0666a151a80d4b2963cda078a1a8a194056ea3642ec1f9420be095be637ca2"
+    },
+    "INSECT_V6.BIN": {
+      "path": "card-files/A1MODELS/INSECT_V6.BIN",
+      "size": 2492416,
+      "sha256": "1af7ffe95f747a152fedd32440f3ae4f4b9786bd1b6e4de5bfac8f42b99325fe"
+    },
+    "INSECT_L0_V6.BIN": {
+      "path": "card-files/A1MODELS/INSECT_L0_V6.BIN",
+      "size": 45776,
+      "sha256": "32d76f7901097483467a3420b59c968aaf61bcd1184f72a30ed23395a4f53a95"
+    },
+    "INSECT_L0_FAST7.BIN": {
+      "path": "card-files/A1MODELS/INSECT_L0_FAST7.BIN",
+      "size": 200080,
+      "sha256": "9c0b8d5937482fb9e9bea35ad1dc6f3278a922367bc080561c17da228b53f404"
+    },
+    "PLANE_V6.BIN": {
+      "path": "card-files/A1MODELS/PLANE_V6.BIN",
+      "size": 2492416,
+      "sha256": "1768707d5e91318b8d0802fe59cf523dc2b798f59ec1d22ac7c4c806fbb4f5e5"
+    },
+    "PLANE_L0_V6.BIN": {
+      "path": "card-files/A1MODELS/PLANE_L0_V6.BIN",
+      "size": 45776,
+      "sha256": "8daa4ae4f950c1a8f4bc39bdf0937f996d43cf3b97e503db8cd04e777591279b"
+    },
+    "PLANE_L0_FAST7.BIN": {
+      "path": "card-files/A1MODELS/PLANE_L0_FAST7.BIN",
+      "size": 200080,
+      "sha256": "23bc51fbc7c0274ddd861577b4b941f429af1d6f37ab074408de203f9a139680"
+    },
+    "CAR_V6.BIN": {
+      "path": "card-files/A1MODELS/CAR_V6.BIN",
+      "size": 2492416,
+      "sha256": "5d52d23ed35321cfea247cf0edd2c6e5f33e920cb82252d952d7c82782c1373a"
+    },
+    "CAR_L0_V6.BIN": {
+      "path": "card-files/A1MODELS/CAR_L0_V6.BIN",
+      "size": 45776,
+      "sha256": "2c61ff44b58efabaa8847c736518a86e1a0c8240aa9734323dad898e2cd7777d"
+    },
+    "CAR_L0_FAST7.BIN": {
+      "path": "card-files/A1MODELS/CAR_L0_FAST7.BIN",
+      "size": 200080,
+      "sha256": "8389da51b9934abf2ba579e8d59c55ef62b396a523c5c098679ee26215209cf5"
     }
   }
 }

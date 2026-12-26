@@ -32,27 +32,60 @@ import verify
 class RepoIntegrityTests(unittest.TestCase):
     def test_01_manifest_all_artifacts_match(self):
         count = verify.check_manifest()
-        self.assertEqual(count, 15)
+        self.assertEqual(count, 34)
 
     def test_02_card_files_and_release_zip(self):
-        verify.check_card(ROOT / "card-files")
-        archive = ROOT / "release" / "Sony-A1-Plugin-v1.69.zip"
-        self.assertTrue(archive.is_file())
-        with zipfile.ZipFile(archive) as zf:
+        verify.check_card(ROOT / "card-files", require_models=True)
+        manifest = verify.load_manifest()
+        model_names = sorted(manifest["ai_models"].keys())
+        self.assertEqual(len(model_names), 19)
+
+        full_zip = ROOT / "release" / "Sony-A1-Plugin-v2.00-full.zip"
+        only_zip = ROOT / "release" / "Sony-A1-Plugin-v2.00-plugin-only.zip"
+        self.assertTrue(full_zip.is_file())
+        self.assertTrue(only_zip.is_file())
+
+        with zipfile.ZipFile(full_zip) as zf:
+            self.assertIsNone(zf.testzip())
+            expected_names = sorted(["A1PLUGIN.SHA", "A1PLUGIN.SO", "使用说明.txt", *(f"A1MODELS/{n}" for n in model_names)])
+            self.assertEqual(sorted(zf.namelist()), expected_names)
+            for name in ("A1PLUGIN.SO", "A1PLUGIN.SHA"):
+                self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
+            for name in model_names:
+                self.assertEqual(zf.read(f"A1MODELS/{name}"), (ROOT / "card-files" / "A1MODELS" / name).read_bytes())
+            self.assertIn("V2.00", zf.read("使用说明.txt").decode("utf-8"))
+
+        with zipfile.ZipFile(only_zip) as zf:
             self.assertIsNone(zf.testzip())
             self.assertEqual(sorted(zf.namelist()), ["A1PLUGIN.SHA", "A1PLUGIN.SO", "使用说明.txt"])
             for name in ("A1PLUGIN.SO", "A1PLUGIN.SHA"):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
-            self.assertIn("V1.69", zf.read("使用说明.txt").decode("utf-8"))
-        sha_line = (ROOT / "release" / "SHA256SUMS.txt").read_text(encoding="ascii").strip()
-        expected_line = hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name
-        self.assertEqual(sha_line, expected_line)
+            self.assertIn("V2.00", zf.read("使用说明.txt").decode("utf-8"))
+
+        sha_lines = (ROOT / "release" / "SHA256SUMS.txt").read_text(encoding="ascii").strip().splitlines()
+        expected_lines = [
+            hashlib.sha256(full_zip.read_bytes()).hexdigest() + "  " + full_zip.name,
+            hashlib.sha256(only_zip.read_bytes()).hexdigest() + "  " + only_zip.name,
+        ]
+        self.assertEqual(sha_lines, expected_lines)
 
     def test_03_card_install_verify_toggle_and_corrupt_detection(self):
         with tempfile.TemporaryDirectory() as tmp:
             drv = Path(tmp)
+            # Full install (plugin + 19 AI models)
             self.assertEqual(a1_manager.cmd_install_card(str(drv)), 0)
-            self.assertEqual(a1_manager.cmd_verify_card(str(drv)), 0)
+            self.assertEqual(a1_manager.cmd_verify_card(str(drv), require_models=True), 0)
+
+            # Corrupt 1 byte in an AI model -> must fail
+            m_p = drv / "A1MODELS" / "A1YOLO2.BIN"
+            mb = bytearray(m_p.read_bytes())
+            mb[64] ^= 0x01
+            m_p.write_bytes(mb)
+            with self.assertRaises(ValueError):
+                verify.check_card(drv, require_models=True)
+            # Re-install restores corrupted model cleanly
+            self.assertEqual(a1_manager.cmd_install_card(str(drv)), 0)
+            verify.check_card(drv, require_models=True)
 
             # Toggle disable -> verify must fail -> re-enable -> verify must pass
             self.assertEqual(a1_manager.cmd_toggle_card_off(str(drv), disable=True), 0)
@@ -63,7 +96,7 @@ class RepoIntegrityTests(unittest.TestCase):
 
             self.assertEqual(a1_manager.cmd_toggle_card_off(str(drv), disable=False), 0)
             self.assertFalse((drv / "A1PLUGIN.OFF").exists())
-            verify.check_card(drv)
+            verify.check_card(drv, require_models=True)
 
             # Flip 1 bit in SO -> must fail
             so_p = drv / "A1PLUGIN.SO"
@@ -72,6 +105,14 @@ class RepoIntegrityTests(unittest.TestCase):
             so_p.write_bytes(b)
             with self.assertRaises(ValueError):
                 verify.check_card(drv)
+
+        # Plugin-only install (no A1MODELS/) passes default verify, fails require_models=True
+        with tempfile.TemporaryDirectory() as tmp2:
+            drv2 = Path(tmp2)
+            self.assertEqual(a1_manager.cmd_install_card(str(drv2), plugin_only=True), 0)
+            verify.check_card(drv2, require_models=False)
+            with self.assertRaises(ValueError):
+                verify.check_card(drv2, require_models=True)
 
     def test_04_py_compile_all_python_files(self):
         py_files = [p for p in (ROOT / "tools").rglob("*.py")]
@@ -82,7 +123,7 @@ class RepoIntegrityTests(unittest.TestCase):
     def test_05_all_markdown_links_and_cleanliness(self):
         md_files = list(ROOT.rglob("*.md"))
         self.assertGreaterEqual(len(md_files), 10)
-        internal_leak = re.compile(r"\b7\.(4\d\d|5\d\d)\b")
+        internal_leak = re.compile(r"\b7\.(4\d\d|5\d\d|6\d\d|7\d\d|8\d\d)\b")
         for doc in md_files:
             text = doc.read_text(encoding="utf-8")
             self.assertIsNone(internal_leak.search(text), f"Internal session ref leaked in {doc}")
@@ -147,7 +188,9 @@ class RepoIntegrityTests(unittest.TestCase):
             ["install-loader", "--yes-i-accept-flash-risk"],
             ["enable-loader", "--yes-i-accept-flash-risk"],
             ["install-card", "E:"],
+            ["install-card", "E:", "--plugin-only"],
             ["verify-card", "E:/"],
+            ["verify-card", "E:/", "--require-models"],
             ["disable-card", "E:"],
             ["enable-card", "E:"],
             ["fetch-log"],
@@ -173,10 +216,10 @@ class RepoIntegrityTests(unittest.TestCase):
         html = (ROOT / "新手指南.html").read_text(encoding="utf-8")
         manifest = verify.load_manifest()
         self.assertIn(manifest["artifacts"]["card_plugin_so"]["sha256"], html)
-        for dom_id in ("bodyState", "advice", "install", "card", "files", "result", "hud", "short", "long", "reset", "meaning"):
+        for dom_id in ("bodyState", "advice", "install", "card", "files", "result", "menuPreview", "durSelect", "toggleC", "reset", "meaning"):
             self.assertIn(f'id="{dom_id}"', html)
-        for ms in (0, 100, 300, 500, 700, 1000):
-            self.assertTrue((ROOT / "images" / f"precap-{ms}.svg").is_file())
+        for img in ("menu-group-zh.png", "menu-extension-zh.png", "menu-duration-zh.png", "menu-subject-zh.png", "menu-extension-en.png"):
+            self.assertTrue((ROOT / "images" / img).is_file())
 
     def test_11_uninstall_ebusy_and_verify_stage1_wbi2_nonzero(self):
         # Verify uninstall-loader handles expected REMOUNT_RO_RC=-16 when im.elf still maps libefence.so

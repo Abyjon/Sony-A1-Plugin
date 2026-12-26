@@ -8,6 +8,7 @@ Usage:
   python tools/verify.py manifest
   python tools/verify.py card card-files
   python tools/verify.py card X:/
+  python tools/verify.py card X:/ --require-models
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ def load_manifest() -> dict:
 
 def check_manifest() -> int:
     manifest = load_manifest()
-    ok = 0
+    ok_art = 0
     for key, meta in manifest["artifacts"].items():
         p = ROOT / meta["path"]
         if not p.is_file():
@@ -42,12 +43,30 @@ def check_manifest() -> int:
         actual = hashlib.sha256(raw).hexdigest()
         if actual != meta["sha256"]:
             raise ValueError(f"SHA-256 mismatch [{key}]: expected {meta['sha256']}, got {actual}")
-        ok += 1
-    print(f"PASS: All {ok}/{ok} firmware & card-files artifacts match manifest.json.")
-    return ok
+        ok_art += 1
+
+    ok_models = 0
+    for name, meta in manifest.get("ai_models", {}).items():
+        p = ROOT / meta["path"]
+        if not p.is_file():
+            raise ValueError(f"Missing AI model [{name}]: {meta['path']}")
+        raw = p.read_bytes()
+        if len(raw) != meta["size"]:
+            raise ValueError(f"AI model size mismatch [{name}]: expected {meta['size']}, got {len(raw)}")
+        actual = hashlib.sha256(raw).hexdigest()
+        if actual != meta["sha256"]:
+            raise ValueError(f"AI model SHA-256 mismatch [{name}]: expected {meta['sha256']}, got {actual}")
+        ok_models += 1
+
+    total = ok_art + ok_models
+    print(
+        f"PASS: All {total}/{total} files match manifest.json "
+        f"({ok_art} firmware/plugin artifacts + {ok_models} AI models)."
+    )
+    return total
 
 
-def check_card(root: Path) -> None:
+def check_card(root: Path, require_models: bool = False) -> None:
     if not root.is_dir():
         raise ValueError(f"Card root directory does not exist: {root}")
     manifest = load_manifest()
@@ -81,21 +100,52 @@ def check_card(root: Path) -> None:
                     "A1PLUGIN.SHA content mismatch (must be exact 64 lowercase hex chars + single Unix LF, 65 bytes total)."
                 )
 
-    print(f"PASS: {root} contains valid {manifest['plugin_version']} A1PLUGIN.SO + A1PLUGIN.SHA (no disable markers).")
+    ai_models = manifest.get("ai_models", {})
+    models_dir = entries.get("A1MODELS")
+    if models_dir is not None and models_dir.is_dir():
+        model_entries = {p.name.upper(): p for p in models_dir.iterdir() if p.is_file()}
+        checked = 0
+        for name, meta in ai_models.items():
+            fp = model_entries.get(name.upper())
+            if fp is None:
+                raise ValueError(f"Missing AI model in {models_dir}: {name}")
+            raw = fp.read_bytes()
+            if len(raw) != meta["size"]:
+                raise ValueError(f"AI model {name} size mismatch: expected {meta['size']} B, got {len(raw)} B")
+            actual = hashlib.sha256(raw).hexdigest()
+            if actual != meta["sha256"]:
+                raise ValueError(f"AI model {name} SHA-256 mismatch: expected {meta['sha256']}, got {actual}")
+            checked += 1
+        print(
+            f"PASS: {root} contains valid {manifest['plugin_version']} "
+            f"A1PLUGIN.SO + A1PLUGIN.SHA + {checked}/{len(ai_models)} AI models in A1MODELS/ (no disable markers)."
+        )
+    elif require_models:
+        raise ValueError(
+            f"Missing A1MODELS/ directory in {root}. "
+            "Run `python tools/a1_manager.py install-card <DRIVE>` to install the full AI model pack."
+        )
+    else:
+        print(
+            f"PASS: {root} contains valid {manifest['plugin_version']} A1PLUGIN.SO + A1PLUGIN.SHA (no disable markers).\n"
+            f"INFO: A1MODELS/ not found in {root} — Pre-Capture, Movie Eye AF & Full-Time DMF work normally; "
+            "copy A1MODELS/ (19 models) to enable Subject AI Recognition."
+        )
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Offline integrity checker for Sony-A1-Plugin")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("manifest", help="Verify all prebuilt binaries and card-files against firmware/manifest.json")
-    p_card = sub.add_parser("card", help="Verify A1PLUGIN.SO + A1PLUGIN.SHA in a folder or card root (e.g. X:/)")
+    sub.add_parser("manifest", help="Verify all prebuilt binaries, card-files, and AI models against firmware/manifest.json")
+    p_card = sub.add_parser("card", help="Verify A1PLUGIN.SO + A1PLUGIN.SHA (+ A1MODELS/) in a folder or card root (e.g. X:/)")
     p_card.add_argument("path", type=Path)
+    p_card.add_argument("--require-models", action="store_true", help="Fail if A1MODELS/ (19 AI models) is absent")
     args = ap.parse_args()
     try:
         if args.cmd == "manifest":
             check_manifest()
         else:
-            check_card(args.path)
+            check_card(args.path, require_models=args.require_models)
         return 0
     except (OSError, ValueError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)

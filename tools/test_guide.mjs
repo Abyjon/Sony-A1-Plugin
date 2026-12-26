@@ -23,25 +23,25 @@ for (const value of ['other', '']) {
   assert.equal(nodes.card.hidden, true);
 }
 
-// 2. HUD 5-stop cycle and long-press toggle
-function checkHud(ms) {
-  assert.equal(nodes.hud.src, 'images/precap-' + ms + '.svg');
-  assert.ok(existsSync(new URL('../' + nodes.hud.src, import.meta.url)));
+// 2. Native Extension menu QEMU PNGs & V2.00 Pre-Capture C-key / duration toggle
+for (const img of ['menu-group-zh.png', 'menu-extension-zh.png', 'menu-duration-zh.png', 'menu-subject-zh.png', 'menu-extension-en.png']) {
+  assert.ok(existsSync(new URL('../images/' + img, import.meta.url)));
 }
 nodes.reset.onclick();
-checkHud(500);
-for (const ms of [700, 1000, 100, 300, 500]) {
-  nodes.short.onclick();
-  checkHud(ms);
-}
-nodes.long.onclick();
-checkHud(0);
-nodes.short.onclick();
-checkHud(0);
-nodes.long.onclick();
-checkHud(500);
+assert.equal(nodes.durSelect.value, '0');
+assert.match(nodes.meaning.textContent, /预拍已关闭/);
+nodes.toggleC.onclick();
+assert.equal(nodes.durSelect.value, '500');
+assert.match(nodes.meaning.textContent, /0\.5 秒/);
+nodes.durSelect.onchange({ target: { value: '1000' } });
+assert.equal(nodes.durSelect.value, '1000');
+assert.match(nodes.meaning.textContent, /1\.0 秒/);
+nodes.toggleC.onclick();
+assert.equal(nodes.durSelect.value, '0');
+nodes.toggleC.onclick();
+assert.equal(nodes.durSelect.value, '1000');
 
-// 3. Browser Web Crypto SHA-256 verification (positive + 6 negative cases)
+// 3. Browser Web Crypto SHA-256 verification (positive + 7 negative cases)
 const makeFile = name => new File([read('card-files/' + name)], name);
 const so = makeFile('A1PLUGIN.SO');
 const sha = makeFile('A1PLUGIN.SHA');
@@ -52,7 +52,7 @@ const badSets = [
   [so],
   [so, sha, new File([], 'A1PLUGIN.OFF')],
   [so, sha, new File([], 'PRECAP.OFF')],
-  [new File([new Uint8Array(49656)], so.name), sha],
+  [new File([new Uint8Array(604640)], so.name), sha],
   [so, new File([new Uint8Array(65)], sha.name)],
   [so, new File([], sha.name)],
 ];
@@ -60,4 +60,4 @@ for (const bad of badSets) {
   assert.doesNotMatch(await context.inspect(bad), /^通过/);
 }
 
-console.log('PASS: stock-4.00 state routing, HUD 5-stop cycle, Web Crypto valid + 7 negative cases');
+console.log('PASS: stock-4.00 state routing, V2.00 menu/C-key preview, Web Crypto valid + 7 negative cases');
