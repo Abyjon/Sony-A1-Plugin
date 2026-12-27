@@ -1,6 +1,6 @@
 # Sony α1 (ILCE-1) · V2.00 整合扩展插件（预拍摄 · AI 主体识别 · 全时 DMF · 视频眼部 AF）
 
-[English README](README_EN.md) · [完整安装教程](docs/Install-Guide.md) · [拍摄使用教程](docs/Usage-Guide.md) · [停用与还原纯原厂](docs/Uninstall-Guide.md) · [离线新手引导页](新手指南.html)
+[English README](README_EN.md) · [完整安装教程](docs/Install-Guide.md) · [拍摄使用教程](docs/Usage-Guide.md) · [停用与还原纯原厂](docs/Uninstall-Guide.md) · [离线新手引导页](新手指南.html) · [☕ 支持项目](#support)
 
 为 **索尼第一代 α1（ILCE-1，官方 4.00 固件）** 带来完整整合扩展能力：**原生级 30 fps 全格式预拍摄**（支持半按 + `AF-ON` 双触发）、**机内 AI 主体识别（人/动物/鸟/昆虫/飞机/汽车/火车 + 竖拍旋转识别 + 实验跟踪矫正）**、**AF-S / AF-C 双模式全时 DMF**、**视频动物/鸟眼 AF**，以及直接融入机身原厂界面的 **`MENU → 设置 → 扩展设置`** 原生菜单，支持 **存储卡即插即载**、**正常开关机保活**、**插 USB 正常导照片** 与 **100% 还原纯原厂 4.00**。
 
@@ -200,6 +200,18 @@ Sony-A1-Plugin/
 ├── images/                      # 原生「扩展设置」QEMU 实机 UI 截图（PNG）
 └── release/                     # 独立卡包 ZIP（完整版含模型 + 仅插件轻量版）与 SHA256SUMS.txt
 ```
+
+---
+
+<a id="support"></a>
+
+## ☕ 支持项目
+
+如果这个项目帮你的第一代 α1 焕发了新生，欢迎自愿请作者喝杯咖啡，支持后续算法优化与新功能研究：
+
+<img src="images/sponsor-alipay.png" alt="支付宝打赏码" width="220" />
+
+*打开支付宝「扫一扫」即可。本项目全部功能基于 GNU GPL v3.0 **永久免费开源**，打赏完全自愿，仅作为对开源研究与持续维护的鼓励，不构成任何商业固件销售、定制承诺或售后保证。*
 
 ---
 

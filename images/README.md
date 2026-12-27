@@ -7,3 +7,4 @@
 - [`menu-duration-zh.png`](menu-duration-zh.png) — `预拍时长` 子菜单（中文）
 - [`menu-subject-zh.png`](menu-subject-zh.png) — `识别对象` 子菜单首页（中文）
 - [`menu-extension-en.png`](menu-extension-en.png) — `Setup → Extension` 英文演示开机默认态（QEMU 测试回调显式指定英文；简中→英文自动热切换当前存在已知缺字方框问题，待后续修复）
+- [`sponsor-alipay.png`](sponsor-alipay.png) — 支付宝自愿打赏二维码（隐私裁剪版）

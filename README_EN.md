@@ -1,6 +1,6 @@
 # Sony α1 (ILCE-1) · V2.00 All-in-One Plugin (Pre-Capture · AI Subject AF · Full-Time DMF · Movie Eye AF)
 
-[中文文档](README.md) · [Install Guide (CN)](docs/Install-Guide.md) · [Usage Guide (CN)](docs/Usage-Guide.md) · [Uninstall Guide (CN)](docs/Uninstall-Guide.md) · [Architecture (CN)](docs/Architecture.md)
+[中文文档](README.md) · [Install Guide (CN)](docs/Install-Guide.md) · [Usage Guide (CN)](docs/Usage-Guide.md) · [Uninstall Guide (CN)](docs/Uninstall-Guide.md) · [Architecture (CN)](docs/Architecture.md) · [☕ Support](#support)
 
 An all-in-one RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1) running official firmware 4.00**, bringing **native 30 fps all-format Pre-Capture (Half-Press + logical `AF-ON`)**, **on-camera AI Subject Recognition (with Portrait/Rotation support & Experimental RT Assist)**, **AF-S / AF-C Full-Time DMF (with anti-bump deadzone)**, **Movie Animal/Bird Eye AF**, and a **native `MENU → Setup → Extension` UI** — all with **card auto-loading**, **Suspend-to-RAM survival**, **normal USB photo transfer**, and **100% reversible stock 4.00 restore**.
 
@@ -151,6 +151,18 @@ Start with Stage 0 now.
 ````
 
 </details>
+
+---
+
+<a id="support"></a>
+
+## ☕ Support This Project
+
+If this project brought new life to your original Sony α1, you are welcome to buy the author a coffee via Alipay to support ongoing research and maintenance:
+
+<img src="images/sponsor-alipay.png" alt="Alipay Sponsor QR" width="220" />
+
+*Scan with Alipay. All features of this project remain **100% free and open source under GNU GPL v3.0**; donations are completely voluntary and do not constitute commercial firmware sales, custom feature commitments, or warranty/support obligations.*
 
 ---
 
