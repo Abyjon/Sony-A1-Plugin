@@ -392,6 +392,26 @@ static void flush_ring_commit(volatile PrecapCtrl *c) {
         if (c->committed_round == 0u) {
             c->committed_first_tag = s.tag;
             c->committed_first_exp = s.exp_idx;
+#ifdef PRECAP_AWB_FIRST_KEPT
+            /* V2 only. Publish BEFORE either immediate dispatch or FIFO admission.
+             * The CC consumer can lag a new AP command. No dependence on cmd/epoch
+             * after publication. V2 preflights/clears 64 identities after the
+             * diagnostic ring, inside the same data page. The 21,248-byte
+             * status ABI is unchanged. No J or foreign group member is edited. */
+            _Static_assert(PRECAP_CTRL_VA + PRECAP_DATA_SIZE == 0x00111300u,
+                           "CP VA of the first-kept ledger changed");
+            if (s.exp_idx && c->evicted_round == s.exp_idx) {
+                volatile uint32_t *t = (volatile uint32_t *)(PRECAP_CTRL_VA +
+                    PRECAP_DATA_SIZE + 16u * (c->rsv_b8[0]++ & 63u));
+                t[0] = 0u;
+                __asm__ volatile("dmb ish" ::: "memory");
+                t[1] = s.exp_idx;
+                t[2] = s.gid;
+                t[3] = s.tag;
+                __asm__ volatile("dmb ish" ::: "memory");
+                t[0] = s.j_ptr;
+            }
+#endif
         }
         spin_unlock(&c->lock_word);
 

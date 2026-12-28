@@ -55,7 +55,22 @@ enum {
 
     /* ILCE-1 4.00 libObj.so ResourceManager singleton RVA & zh-CN font ID. */
     NR_LIBOBJ_RM_PTR_RVA   = 0x002d2168u,
+    NR_FONT_JA_ID          = 0x02066001u,
     NR_FONT_ZH_CN_ID       = 0x02066003u,
+
+    /* ILCE-1 4.00 appFw.so live PRM_setting_language getter & .bss uint32_t RVA
+     * (verified via Setup -> Area/Date -> Language item id=761 get_fn @ 0x018cf4cc
+     * -> bl 0x02444cd8; 0=English, ..., 24=zh-TW, 25=zh-CN, ..., 33=fr-CA). */
+    NR_RVA_GET_LANG        = 0x02444cd8u,
+    NR_RVA_SETTING_LANG    = 0x072540d0u,
+    NR_LANG_JA             = 1u,
+    NR_LANG_ZH_CN          = 25u,
+
+    /* appFw.so ELF RVA 0x036bc368 maps language options to resource banks.
+     * IDs in lang.uxb differ from PRM values. */
+    NR_LANG_RESOURCE       = 0x3bu,
+    NR_BANK_JA             = 1u,
+    NR_BANK_ZH_CN          = 23u,
 
     /* Linux AArch64 constants (freestanding). */
     NR_SYS_MPROTECT        = 226,
@@ -154,6 +169,20 @@ static const char *const g_nr_str_en[30] = {
     "Off", "On",
 };
 
+/* UTF-8, in exactly the same private RID order as the other two tables. */
+static const char *const g_nr_str_ja[] = {
+    "拡張設定",
+    "プリ撮影時間", "被写体認識", "認識対象", "認識速度", "追尾補正", "フルタイムDMF",
+    "切", "0.1秒", "0.3秒", "0.5秒", "0.7秒", "1.0秒",
+    "切", "入",
+    "オート", "カメラ設定", "鳥", "人物", "動物", "昆虫", "飛行機", "車", "列車",
+    "標準", "高精度",
+    "通常", "テスト版",
+    "切", "入",
+};
+_Static_assert(sizeof(g_nr_str_ja) / sizeof(g_nr_str_ja[0]) == NR_RID_END-NR_RID_BASE,
+               "Japanese table must cover every private RID");
+
 static uint8_t  g_nr_menu_tree[NR_TREE_BYTES] __attribute__((aligned(16)));
 static NrRow    g_nr_rows[NR_ROWS] __attribute__((aligned(16)));
 static NrOption g_nr_opts[NR_ROWS][9] __attribute__((aligned(16)));
@@ -164,6 +193,7 @@ static NrParent g_nr_parents[NR_CHOICES];
 static A1NativeMenuOps   g_nr_ops;
 static uintptr_t         g_nr_appfw_base;
 static uintptr_t         g_nr_libobj_base;
+static const volatile uint32_t *g_nr_lang_ptr;
 static nr_setstr_rid_fn  g_nr_orig_setstr_rid;
 static nr_setstr_cstr_fn g_nr_orig_setstr_cstr;
 static uint32_t          g_nr_installed;
@@ -227,26 +257,93 @@ static int nr_parse_appfw_elf(uintptr_t base, NrElfBounds *out) {
     return (out->rw_lo && out->rw_hi > out->rw_lo && out->relro_lo && out->relro_hi > out->relro_lo) ? 1 : 0;
 }
 
-static int nr_is_zh_cn(void) {
-    if (g_nr_ops.use_zh) return g_nr_ops.use_zh();
-    if (!g_nr_libobj_base) return 1;
-    const uint8_t *rm = *(const uint8_t *volatile *)(g_nr_libobj_base + NR_LIBOBJ_RM_PTR_RVA);
-    if (!rm || ((uintptr_t)rm & 7u) || !*(void *const *)(rm + 0x20) || rm[0x41] != 1 ||
-        !rm[0x40] || rm[0x40] > 32 || *(const uint8_t *const *)(rm + 0x38) != rm + 0x90)
-        return 1;
-    for (uint32_t i = 0; i < rm[0x40]; i++) {
-        if (nr_rd32(rm + 0x90 + 4u * i) == NR_FONT_ZH_CN_ID) return 1;
-    }
-    return 0;
+/* Check the 4.00 resource layout once at registration. A lookup failure
+ * disables localized strings only. No call into the settings or font manager. */
+static int nr_locale_layout(uintptr_t base) {
+    NrElfBounds e;
+    if (!nr_parse_appfw_elf(base, &e) ||
+        base + 0x119d98u < e.rx_lo || base + 0x170c00u > e.rx_hi ||
+        base + NR_LIBOBJ_RM_PTR_RVA < e.rw_lo ||
+        base + NR_LIBOBJ_RM_PTR_RVA + sizeof(uintptr_t) > e.rw_hi) return 0;
+    /* libObj.so ELF RVAs. switchBank loads the singleton and database,
+     * then uses a 16-byte bank record with a byte selector at offset 8. */
+    const uint8_t *b = (const uint8_t *)base;
+    return nr_rd32(b + 0x170bf8u) == 0xd0000b00u &&
+           nr_rd32(b + 0x170bfcu) == 0xf940b400u &&
+           nr_rd32(b + 0x119d98u) == 0xf9401000u &&
+           nr_rd32(b + 0x11f89cu) == 0x91042000u &&
+           nr_rd32(b + 0x1236ccu) == 0x79400402u &&
+           nr_rd32(b + 0x1236e4u) == 0xf9400814u &&
+           nr_rd32(b + 0x1236e8u) == 0xd37c3c33u &&
+           nr_rd32(b + 0x1236f4u) == 0x394022a2u &&
+           nr_rd32(b + 0x123720u) == 0x390022b6u;
 }
+
+static void nr_bind_locale(const NrElfBounds *e, uintptr_t libobj_base) {
+    uintptr_t b = e->base;
+    g_nr_libobj_base = libobj_base;
+    g_nr_lang_ptr = 0;
+    if (b + NR_RVA_GET_LANG >= e->rx_lo && b + NR_RVA_GET_LANG + 20u <= e->rx_hi &&
+        b + NR_RVA_SETTING_LANG >= e->rw_lo &&
+        b + NR_RVA_SETTING_LANG + 4u <= e->rw_hi) {
+        const uint32_t *gl = (const uint32_t *)(b + NR_RVA_GET_LANG);
+        if (gl[0] == 0xd0026f60u && gl[1] == 0x91156000u && gl[2] == 0x91408400u &&
+            gl[3] == 0x912de000u && gl[4] == 0xd65f03c0u &&
+            nr_locale_layout(libobj_base)) {
+            g_nr_lang_ptr = (const volatile uint32_t *)(b + NR_RVA_SETTING_LANG);
+        }
+    }
+}
+
+static int nr_active_font(uint32_t font, uint8_t bank) {
+    const uint8_t *rm = *(const uint8_t *volatile *)(g_nr_libobj_base + NR_LIBOBJ_RM_PTR_RVA);
+    if (!rm || ((uintptr_t)rm & 7u) || rm[0x41] != 1 ||
+        *(const uint8_t *const *)(rm + 0x38) != rm + 0x90) return 0;
+    uint32_t count = rm[0x40];
+    if (!count || count > 32) return 0;
+    uint32_t i = 0;
+    while (i < count && nr_rd32(rm + 0x90 + 4u * i) != font) ++i;
+    if (i == count) return 0;
+
+    /* UI thread only. Never keep resource pointers across setString calls.
+     * Read the active selector, not the transient resource handle at +0. */
+    const uint8_t *db = *(const uint8_t *volatile *)(rm + 0x20);
+    if (!db || ((uintptr_t)db & 7u) ||
+        *(const uint16_t *)(db + 0x10a) <= NR_LANG_RESOURCE) return 0;
+    const uint8_t *banks = *(const uint8_t *volatile *)(db + 0x118);
+    return banks && !((uintptr_t)banks & 7u) &&
+           __atomic_load_n(banks + 16u * NR_LANG_RESOURCE + 8u, __ATOMIC_ACQUIRE) == bank;
+}
+
+static const char *const *nr_strings(void) {
+    /* The legacy test callback may request ASCII. It must never force a
+     * non-ASCII table against an incompatible font. Production passes NULL. */
+    if (g_nr_ops.use_zh && !g_nr_ops.use_zh()) return g_nr_str_en;
+    if (!g_nr_lang_ptr || !g_nr_libobj_base) return g_nr_str_en;
+    uint32_t lang = __atomic_load_n(g_nr_lang_ptr, __ATOMIC_ACQUIRE);
+    if (lang == NR_LANG_ZH_CN && nr_active_font(NR_FONT_ZH_CN_ID, NR_BANK_ZH_CN))
+        return g_nr_str_zh;
+    if (lang == NR_LANG_JA && nr_active_font(NR_FONT_JA_ID, NR_BANK_JA))
+        return g_nr_str_ja;
+    return g_nr_str_en;
+}
+
+extern const char *ufl23_short_fallback(uint32_t rid);
 
 static void nr_set_string_rid_hook(void *sprite, uint32_t rid) {
     if (rid >= NR_RID_BASE && rid < NR_RID_END && g_nr_orig_setstr_cstr) {
         uint32_t idx = rid - NR_RID_BASE;
-        const char *s = nr_is_zh_cn() ? g_nr_str_zh[idx] : g_nr_str_en[idx];
+        const char *s = nr_strings()[idx];
         __atomic_add_fetch(&g_nr_str_hits, 1u, __ATOMIC_RELAXED);
         g_nr_orig_setstr_cstr(sprite, s);
         return;
+    }
+    if ((rid == 0x0200A754u || rid == 0x0200A7B9u) && g_nr_orig_setstr_cstr) {
+        const char *fb = ufl23_short_fallback(rid);
+        if (fb && fb[0]) {
+            g_nr_orig_setstr_cstr(sprite, fb);
+            return;
+        }
     }
     if (g_nr_orig_setstr_rid) {
         g_nr_orig_setstr_rid(sprite, rid);
@@ -463,7 +560,7 @@ static int a1_native_menu_try_install_bases(uintptr_t appfw_base, uintptr_t libo
 
     g_nr_ops = *ops;
     g_nr_appfw_base = b;
-    g_nr_libobj_base = libobj_base;
+    nr_bind_locale(&e, libobj_base);
     g_nr_orig_setstr_rid  = (nr_setstr_rid_fn)sym_rid;
     g_nr_orig_setstr_cstr = (nr_setstr_cstr_fn)sym_cstr;
     nr_build_descriptors();

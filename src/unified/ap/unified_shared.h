@@ -69,6 +69,7 @@ int  ubus_dma_phys_to_buf(u64 src_phys, u8 *dst, u32 copy_bytes, u32 aligned_len
 int  ubus_dma_phys_to_buf_off(u64 src_phys, u32 lead, u8 *dst, u32 copy_bytes, u32 aligned_len);
 int  ubus_dma_l0_crop_rows(u64 dma_base, u32 lead, u32 aligned_len, u32 col_off, u32 row_bytes, u32 crop_row_bytes, u32 crop_h, u8 *out_crop);
 int  ubus_uipc_send_v4(u32 dst_va, const u8 *data, u32 size, u32 *out_res);
+int  ubus_uipc_send_raw(const u8 *data, u32 size);
 int  ubus_uipc_cas_u32(u32 dst_va, u32 old_val, u32 new_val, u32 *out_res);
 int  ubus_uipc_write_buf(u32 dst_va, const u8 *src, u32 len);
 int  ubus_uipc_zero_range(u32 base_va, u32 total_len, u32 *out_chunks_sent);

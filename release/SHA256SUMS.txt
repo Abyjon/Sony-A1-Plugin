@@ -1,2 +1,2 @@
-5dced6ebc8c6c6a8231db258032b0824fa806eb83389d1cb7c687c558906d036  Sony-A1-Plugin-v2.00-full.zip
-5bc3759aea22c51b108cc8bf48371736ac2f937c693b88928c95ed3d44235194  Sony-A1-Plugin-v2.00-plugin-only.zip
+74909f2087b94db1c8948b31db66556ad15dc76a4f247f0345aad55beb2b2f55  Sony-A1-Plugin-v2.10-full.zip
+f634131545bbe262c230d4a93e4c3bc2b3b0f59a1894e9393b4ad364db809eb5  Sony-A1-Plugin-v2.10-plugin-only.zip

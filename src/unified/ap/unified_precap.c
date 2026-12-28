@@ -7,9 +7,9 @@
  *
  * Compile modes:
  *   -DPRECAP_AP_MODE=1 -> build/a1-cp-precap-resident.so (linked with -Wl,-z,now -Wl,-z,nodelete, NO SONAME=libJit.so)
- *       Verifies Stage 1 CP UIPC v4 base + boot_gap all-zero, loads cp_precap.bin into
+ *       Verifies Stage 1 CP UIPC v4 base + boot_gap all-zero, loads cp_precap_awb.bin into
  *       CP VA 0x0010A000..0x0010AFFF (single 4 KiB page), flips L2 PTE 0x015E0028,
- *       attaches 2 verified CP bl hooks (0x003EFB52 & 0x003EC832), then runs the
+ *       attaches AWB, LDE and STAGE (CP VA 0x006CA5C4, 0x003EC832, 0x003EFB52), then runs the
  *       M4-coordinated AP resident monitor (180 ms S1 debounce, 38 read-only guards,
  *       half-press audio mute 7->5->7, zero C-key confirmation beeps, M4 AAA Private
  *       Sprite HUD banner via appFw.so + 0x50a02d0 .got.plt for 5-stop seconds cycle
@@ -28,16 +28,17 @@
  *
  *   -DPRECAP_AP_MODE=3 -> build/a1-cp-precap-uninstall.so (standalone non-nodelete)
  *       Standalone idempotent reverse-order CP RAM uninstaller:
- *         1) restore 2 bl hooks (LDE -> STAGE) via UIPC v3 CAS
+ *         1) restore STAGE -> LDE -> AWB via UIPC v4 CAS
  *         2) 20 ms quiesce
- *         3) restore L2 PTE 0x015E0028 -> 0x0010A41F (and 0x015E002C if ever flipped)
- *         4) zero 0x0010A000..0x0010AFFF & 0x0010C000..0x001112FF + verify all-zero
+ *         3) restore L2 PTE at CP VA 0x015E0028 to 0x0010A41F (only Page 0)
+ *         4) zero CP VA 0x0010A000..0x0010AFFF & CP VA 0x0010C000..0x001116FF and verify
  *       Receipt: /tmp_wbshd/a1-cp-precap-uninstall.bin
  */
 
 #include "precap_abi.h"
 #include "build/unified_blobs.h"
 #include "unified_shared.h"
+#include "unified_fl23.h"
 
 #define PRECAP_AP_MODE 1
 
@@ -190,6 +191,8 @@ static void capture_cp_status_snapshot_unlocked(u64 t0, u64 real0) {
     if (!read_cp_u32(PRECAP_L2_PTE1_VA, &env->l2_0010b000)) ++errs;
     if (!read_cp_u32(HOOK_STAGE_VA, &env->hook_stage_u32)) ++errs;
     if (!read_cp_u32(HOOK_LDE_VA, &env->hook_lde_u32)) ++errs;
+    /* V2 status file offset 0x58. Old decoders ignore the reserved field. */
+    if (!read_cp_u32(PRECAP_HOOK_AWB_VA, &env->rsv[0])) ++errs;
 
     if (!read_cp_u32(CP_VA_D_8,  &env->snap_d_8))  ++errs;
     if (!read_cp_u32(CP_VA_L_10, &env->snap_l_10)) ++errs;
@@ -258,35 +261,60 @@ static void cp_movie_bird_restore(void) {
     }
 }
 
-/* Shared CP RAM reverse-order uninstall helper (used by both MODE 1 exit & MODE 3 standalone). */
-static int cp_engine_uninstall(u32 *out_any_hook, u32 *out_code_nz, u32 *out_data_nz) {
-    static const u32 hook_va[2]   = { HOOK_LDE_VA, HOOK_STAGE_VA };
-    static const u32 hook_orig[2] = { HOOK_LDE_ORIG_U32, HOOK_STAGE_ORIG_U32 };
-    static const u32 hook_new[2]  = { PRECAP_HOOK_LDE_PATCH_U32, PRECAP_HOOK_STAGE_PATCH_U32 };
+/* Install the CC consumer before enabling any producer. Remove in reverse.
+ * All entries, including our own slot on a failed readback, must be accounted
+ * for before a branch destination can be made non-executable. */
+static const struct precap_site {
+    u32 va, original, patched;
+} precap_sites[] = {
+    { PRECAP_HOOK_AWB_VA, PRECAP_HOOK_AWB_ORIG_U32, PRECAP_HOOK_AWB_PATCH_U32 },
+    { HOOK_LDE_VA, HOOK_LDE_ORIG_U32, PRECAP_HOOK_LDE_PATCH_U32 },
+    { HOOK_STAGE_VA, HOOK_STAGE_ORIG_U32, PRECAP_HOOK_STAGE_PATCH_U32 },
+};
+/* CP VA 0x00111300..0x001116FF is the private AWB ledger on the last
+ * already mapped data page, outside the unchanged legacy status snapshot. */
+#define PRECAP_V2_DATA_SPAN (PRECAP_DATA_SIZE + 64u * 16u)
+_Static_assert(PRECAP_CTRL_VA + PRECAP_DATA_SIZE == 0x00111300u &&
+               PRECAP_CTRL_VA + PRECAP_V2_DATA_SPAN == 0x00111700u, "AWB ledger layout");
+#define PRECAP_SITE_COUNT ((u32)(sizeof(precap_sites) / sizeof(precap_sites[0])))
+_Static_assert(PRECAP_CODE_PAGES == 1u && PRECAP_CODE_BIN_LEN <= 4096u, "V2 Page 0 budget");
 
-    /* 0. Restore Phase 2 Movie Bird/Animal Eye AF 4-byte CP sites (P2 -> P1) if active */
-    cp_movie_bird_restore();
-
-    /* 1. Restore hooks in reverse order (LDE -> STAGE) */
-    u32 any = 0;
-    for (u32 i = 0; i < 2u; ++i) {
-        u32 cur = 0;
-        if (!read_cp_u32(hook_va[i], &cur)) return -11;
-        if (cur == hook_orig[i]) continue;
-        if (cur != hook_new[i]) return -12;
-        u32 res = 99u, rb = 0;
-        if (uipc_cas_u32(hook_va[i], hook_new[i], hook_orig[i], &res) != 0 ||
-            res != 0u || !read_cp_u32(hook_va[i], &rb) || rb != hook_orig[i]) {
-            return -13;
-        }
-        any = 1u;
+static int cp_precap_sites_match(int installed) {
+    for (u32 i = 0; i < PRECAP_SITE_COUNT; ++i) {
+        const struct precap_site *s = &precap_sites[i];
+        u32 value = 0;
+        if (!read_cp_u32(s->va, &value)) return -3;
+        if (value != (installed ? s->patched : s->original)) return -4;
     }
+    return 0;
+}
+
+static int cp_restore_precap_sites(u32 count, u32 *any) {
+    while (count != 0u) {
+        const struct precap_site *s = &precap_sites[--count];
+        u32 cur = 0, res = 99u, rb = 0;
+        if (!read_cp_u32(s->va, &cur)) return -11;
+        if (cur == s->original) continue;
+        if (cur != s->patched) return -12;
+        if (uipc_cas_u32(s->va, s->patched, s->original, &res) != 0 ||
+            res != 0u || !read_cp_u32(s->va, &rb) || rb != s->original)
+            return -13;
+        *any = 1u;
+    }
+    return 0;
+}
+
+static int cp_engine_uninstall(u32 *out_any_hook, u32 *out_code_nz, u32 *out_data_nz) {
+    cp_movie_bird_restore();
+    u32 any = 0;
+    int rc = cp_restore_precap_sites(PRECAP_SITE_COUNT, &any);
+    if (rc != 0) return rc;
     if (out_any_hook) *out_any_hook = any;
 
     /* 2. 20 ms quiesce before marking code page XN=1 & zeroing */
     if (any) sleep_us(20000u);
 
-    /* 3. Restore L2 PTE 0x015E0028 (and 0x015E002C if 2 pages were ever flipped) */
+    /* 3. Restore only the Page 0 L2 PTE, CP VA 0x015E0028. */
     u32 l2_0 = 0, l2_1 = 0;
     if (!read_cp_u32(PRECAP_L2_PTE0_VA, &l2_0)) return -14;
     if (l2_0 == PRECAP_L2_PTE0_EXEC) {
@@ -303,11 +331,11 @@ static int cp_engine_uninstall(u32 *out_any_hook, u32 *out_code_nz, u32 *out_dat
     /* 4. Zero code page(s) and data region and verify all-zero */
     u32 code_span = (PRECAP_CODE_PAGES > 1u) ? 8192u : 4096u;
     if (uipc_zero_range(PRECAP_CODE_VA, code_span, 0) != 0) return -18;
-    if (uipc_zero_range(PRECAP_CTRL_VA, PRECAP_DATA_SIZE, 0) != 0) return -19;
+    if (uipc_zero_range(PRECAP_CTRL_VA, PRECAP_V2_DATA_SPAN, 0) != 0) return -19;
 
     u32 c_nz = 99u, d_nz = 99u;
     if (!count_nonzero_range(PRECAP_CODE_VA, code_span, &c_nz)) return -20;
-    if (!count_nonzero_range(PRECAP_CTRL_VA, PRECAP_DATA_SIZE, &d_nz)) return -21;
+    if (!count_nonzero_range(PRECAP_CTRL_VA, PRECAP_V2_DATA_SPAN, &d_nz)) return -21;
     if (out_code_nz) *out_code_nz = c_nz;
     if (out_data_nz) *out_data_nz = d_nz;
     if (c_nz != 0u || d_nz != 0u) return -22;
@@ -964,17 +992,16 @@ static int cp_engine_install(u32 init_win_ms) {
     u32 ping_res = 99u;
     if (uipc_send_v4(0x00F41F40u, 0, 0u, &ping_res) != 0 || ping_res != 7u) return -2;
 
-    u32 l2_0 = 0, h1 = 0, h2 = 0;
-    if (!read_cp_u32(PRECAP_L2_PTE0_VA, &l2_0) ||
-        !read_cp_u32(HOOK_STAGE_VA, &h1) ||
-        !read_cp_u32(HOOK_LDE_VA, &h2)) return -3;
-    if (l2_0 != PRECAP_L2_PTE0_STOCK || h1 != HOOK_STAGE_ORIG_U32 || h2 != HOOK_LDE_ORIG_U32)
-        return -4;
+    u32 l2_0 = 0;
+    if (!read_cp_u32(PRECAP_L2_PTE0_VA, &l2_0)) return -3;
+    if (l2_0 != PRECAP_L2_PTE0_STOCK) return -4;
+    int site_rc = cp_precap_sites_match(0);
+    if (site_rc != 0) return site_rc;
 
     u32 code_span = (PRECAP_CODE_PAGES > 1u) ? 8192u : 4096u;
     u32 c_nz = 99u, d_nz = 99u;
     if (!count_nonzero_range(PRECAP_CODE_VA, code_span, &c_nz) || c_nz != 0u) return -5;
-    if (!count_nonzero_range(PRECAP_CTRL_VA, PRECAP_DATA_SIZE, &d_nz) || d_nz != 0u) return -6;
+    if (!count_nonzero_range(PRECAP_CTRL_VA, PRECAP_V2_DATA_SPAN, &d_nz) || d_nz != 0u) return -6;
 
     /* 1. Initialize 256 B PrecapCtrl header in BYPASS mode */
     u8 hdr[256];
@@ -995,32 +1022,31 @@ static int cp_engine_install(u32 init_win_ms) {
     if (!read_cp_ro(PRECAP_CODE_VA, g_page, 4096u) ||
         fnv1a_64(g_page, 4096u) != PRECAP_CODE_PAGE0_FNV64) return -9;
 
-    /* 3. Flip L2 PTE 0x015E0028 (and 0x015E002C if > 4 KiB) to RX (XN=0) */
+    /* Only Page 0 belongs to this engine. Page 1 always belongs to AI. */
     u32 pte_res = 99u;
     if (uipc_cas_u32(PRECAP_L2_PTE0_VA, PRECAP_L2_PTE0_STOCK, PRECAP_L2_PTE0_EXEC, &pte_res) != 0 ||
-        pte_res != 0u || !read_cp_u32(PRECAP_L2_PTE0_VA, &l2_0) || l2_0 != PRECAP_L2_PTE0_EXEC) {
+        pte_res != 0u || !read_cp_u32(PRECAP_L2_PTE0_VA, &l2_0) || l2_0 != PRECAP_L2_PTE0_EXEC)
         return -10;
-    }
-    if (PRECAP_CODE_PAGES > 1u) {
-        if (uipc_cas_u32(PRECAP_L2_PTE1_VA, PRECAP_L2_PTE1_STOCK, PRECAP_L2_PTE1_EXEC, &pte_res) != 0 ||
-            pte_res != 0u) {
-            (void)uipc_cas_u32(PRECAP_L2_PTE0_VA, PRECAP_L2_PTE0_EXEC, PRECAP_L2_PTE0_STOCK, &pte_res);
-            return -11;
-        }
-    }
 
-    /* 4. Attach 2 bl hooks atomically via UIPC v3 CAS (rollback on failure) */
-    static const u32 hook_va[2]   = { HOOK_STAGE_VA, HOOK_LDE_VA };
-    static const u32 hook_orig[2] = { HOOK_STAGE_ORIG_U32, HOOK_LDE_ORIG_U32 };
-    static const u32 hook_new[2]  = { PRECAP_HOOK_STAGE_PATCH_U32, PRECAP_HOOK_LDE_PATCH_U32 };
-    for (u32 i = 0; i < 2u; ++i) {
+    for (u32 i = 0; i < PRECAP_SITE_COUNT; ++i) {
+        const struct precap_site *s = &precap_sites[i];
         u32 res = 99u, rb = 0;
-        if (uipc_cas_u32(hook_va[i], hook_orig[i], hook_new[i], &res) != 0 ||
-            res != 0u || !read_cp_u32(hook_va[i], &rb) || rb != hook_new[i]) {
-            if (i == 1u) {
-                (void)uipc_cas_u32(hook_va[0], hook_new[0], hook_orig[0], &res);
-            }
-            (void)uipc_cas_u32(PRECAP_L2_PTE0_VA, PRECAP_L2_PTE0_EXEC, PRECAP_L2_PTE0_STOCK, &res);
+        if (uipc_cas_u32(s->va, s->original, s->patched, &res) != 0 ||
+            res != 0u || !read_cp_u32(s->va, &rb) || rb != s->patched) {
+            /* The failed CAS or readback may have already installed the branch.
+             * Leave RX memory intact if ownership or restoration is uncertain. */
+            u32 any = 0;
+            if (cp_restore_precap_sites(i + 1u, &any) != 0 || cp_precap_sites_match(0) != 0)
+                return -13;
+            if (any) sleep_us(20000u);
+            if (uipc_cas_u32(PRECAP_L2_PTE0_VA, PRECAP_L2_PTE0_EXEC, PRECAP_L2_PTE0_STOCK, &pte_res) != 0 ||
+                pte_res != 0u || !read_cp_u32(PRECAP_L2_PTE0_VA, &rb) || rb != PRECAP_L2_PTE0_STOCK)
+                return -14;
+            if (uipc_zero_range(PRECAP_CODE_VA, code_span, 0) != 0 ||
+                uipc_zero_range(PRECAP_CTRL_VA, PRECAP_V2_DATA_SPAN, 0) != 0 ||
+                !count_nonzero_range(PRECAP_CODE_VA, code_span, &c_nz) || c_nz ||
+                !count_nonzero_range(PRECAP_CTRL_VA, PRECAP_V2_DATA_SPAN, &d_nz) || d_nz)
+                return -15;
             return -12;
         }
     }
@@ -1028,7 +1054,7 @@ static int cp_engine_install(u32 init_win_ms) {
     int mb_cp_rc = cp_movie_bird_apply();
     if (mb_cp_rc >= 0) g_cp_mb_unlocked = 1u;
     struct { u32 code_len; u32 l2_0; u32 h1; u32 h2; } rec = {
-        PRECAP_CODE_BIN_LEN, l2_0, hook_new[0], hook_new[1]
+        PRECAP_CODE_BIN_LEN, l2_0, PRECAP_HOOK_STAGE_PATCH_U32, PRECAP_HOOK_LDE_PATCH_U32
     };
     log_append(REC_CP_INSTALLED, &rec, (u32)sizeof(rec));
     return 0;
@@ -1924,6 +1950,7 @@ static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_n
 
 static void finalize_and_uninstall(u32 reason) {
     umenu_detach();
+    ufl23_cp_uninstall_clean();
     uai_shutdown_all(reason);
     uhud_teardown_clean(g_test_mode);
     ensure_pc_stopped_unlocked();
@@ -1978,6 +2005,7 @@ static void finalize_and_uninstall(u32 reason) {
  * M4 v5m: only tears down AP HUD .got.plt and sleeps in ST_SUSPENDED until wake! */
 static void enter_suspend_pause_unlocked(u32 pexit) {
     umenu_detach();
+    ufl23_pause_for_suspend();
     uai_pause_for_suspend(1);
     uhud_teardown_clean(g_test_mode);
     ensure_pc_stopped_unlocked();
@@ -2116,15 +2144,12 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                 g_wake_clean_ticks = 0u;
                 int ok = 0;
                 if (cp_dma_setup() && uipc_setup(t_now)) {
-                    u32 l2_0 = 0, h1 = 0, h2 = 0, mag = 0;
-                    int rd_ok = (read_cp_u32(PRECAP_L2_PTE0_VA, &l2_0) &&
-                                 read_cp_u32(HOOK_STAGE_VA, &h1) &&
-                                 read_cp_u32(HOOK_LDE_VA, &h2) &&
-                                 read_cp_u32(PRECAP_CTRL_VA, &mag)) ? 1 : 0;
-                    if (rd_ok && l2_0 == PRECAP_L2_PTE0_EXEC &&
-                        h1 == PRECAP_HOOK_STAGE_PATCH_U32 &&
-                        h2 == PRECAP_HOOK_LDE_PATCH_U32 &&
-                        mag == PRECAP_MAGIC) {
+                    u32 l2_0 = 0, mag = 0;
+                    if (read_cp_u32(PRECAP_L2_PTE0_VA, &l2_0) &&
+                        l2_0 == PRECAP_L2_PTE0_EXEC && cp_precap_sites_match(1) == 0 &&
+                        read_cp_u32(PRECAP_CTRL_VA, &mag) && mag == PRECAP_MAGIC &&
+                        read_cp_ro(PRECAP_CODE_VA, g_page, 4096u) &&
+                        fnv1a_64(g_page, 4096u) == PRECAP_CODE_PAGE0_FNV64) {
                         /* Case A: CP preserved in DRAM across mem suspend -> verify UIPC live! */
                         g_cp_installed = 1u;
                         if (cp_movie_bird_apply() >= 0) g_cp_mb_unlocked = 1u;
@@ -2148,6 +2173,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                     }
                     if (ok) {
                         (void)uai_cp_ensure_installed();
+                        (void)ufl23_cp_ensure_installed();
                         write_cp_status_snapshot_unlocked();
                     }
                     if (!ok || !uai_needs_dma_bus()) {
@@ -2163,6 +2189,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                     }
                     (void)uhud_install_hook();
                     uai_resume_from_suspend();
+                    ufl23_resume_from_suspend();
                     lock_acq();
                     g_s1_hold_active = 0u;
                     g_s1_rearm_fast = 0u;
@@ -3007,6 +3034,8 @@ static int ap_core_init(u64 appfw_base, u64 libobj_base, u32 init_win_ms, int te
     umenu_reset();
     (void)uai_boot_init(appfw_base, libobj_base, (int)g_card_mode, test_mode);
     (void)uai_cp_ensure_installed();
+    ufl23_boot_init(appfw_base, libobj_base, (int)g_card_mode, test_mode);
+    (void)ufl23_cp_ensure_installed();
     if (!test_mode) {
         uai_start_thread();
     }

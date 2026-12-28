@@ -618,6 +618,13 @@ __attribute__((used,noinline)) static int rt_pair_spatial(const P1S3Proposal *p)
         g_rt_pol.stock_y>=p->af_y0 && g_rt_pol.stock_y<p->af_y1;
 }
 
+__attribute__((used,noinline)) static int rt_prepolicy_keep_nid0(const P1S3Header *h, u32 cur_seq) {
+    return h && !h->rt.rt_stock_id && rt_quality_good(h) &&
+           g_rt_pol.bound_native && g_rt_pol.hits >= 2u &&
+           g_rt_pol.subject == g_trk.trk_id &&
+           cur_seq > g_rt_pol.last_seq && cur_seq - g_rt_pol.last_seq <= 3u;
+}
+
 static void rt_policy_reset(void) {
     rt_match_id=rt_match_seq=0;
     g_rt_pol.losses=g_rt_pol.reacquire_class=0;
@@ -4955,7 +4962,9 @@ static u32 step3_step_once(void) {
     if (g_rt_pol.hits && (!g_cp_snap.rt.rt_stock_id || !rt_quality_good(&g_cp_snap) ||
             (!rt_pair_ok(g_cp_snap.rt.rt_stock_id,cur->seq) &&
              !rt_gap_candidate(cur->seq,g_cp_snap.rt.rt_stock_id)))) {
-        g_cur_rt_engaged=g_rt_pol.hits=g_rt_pol.subject=0;
+        int keep_nid0 = rt_prepolicy_keep_nid0(&g_cp_snap, cur->seq);
+        g_cur_rt_engaged = 0u;
+        if (!keep_nid0) g_rt_pol.hits = g_rt_pol.subject = 0u;
         if (g_prop_active_on_cp) send_cp_proposal(0,0,0,0,0,0,320,213,640,426);
         hud_publish_target(UHUD_MODE_ARMED,320,213,0,0,0,0,0,0);
     }

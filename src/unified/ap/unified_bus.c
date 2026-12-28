@@ -15,6 +15,7 @@
 #include <arm_neon.h>
 #endif
 #include "unified_shared.h"
+#include "unified_fl23.h"
 #include "../cp_ai_p1/p1_step3_abi.h"
 
 #define RTLD_DEFAULT ((void *)0)
@@ -416,6 +417,29 @@ int ubus_uipc_send_v4(u32 dst_va, const u8 *data, u32 size, u32 *out_res) {
     int rc = uipc_wait_status_locked(seq, out_res);
     bus_unlock();
     return rc;
+}
+
+int ubus_uipc_send_raw(const u8 *data, u32 size) {
+    bus_lock();
+    if (!g_valloc || !g_snd || !g_free_m || !data || !size || size > 64u) {
+        bus_unlock();
+        return -1;
+    }
+    void *msg = 0;
+    if (g_valloc(STAGE1_UIPC_ROUTE, &msg, size, 1000) != 0 || !msg) {
+        bus_unlock();
+        return -1;
+    }
+    /* Match Sony appFw.so 0x2efbe50 native AP->CP source ID (0x80020002). */
+    if (g_set_src) g_set_src(msg, 0x80020002u);
+    memcpy(msg, data, size);
+    if (g_snd(STAGE1_UIPC_ROUTE, msg) != 0) {
+        (void)g_free_m(STAGE1_UIPC_ROUTE, msg);
+        bus_unlock();
+        return -2;
+    }
+    bus_unlock();
+    return 0;
 }
 
 int ubus_uipc_cas_u32(u32 dst_va, u32 old_val, u32 new_val, u32 *out_res) {
@@ -1483,10 +1507,12 @@ static void nr_v2_reset(void) {
     if (!__atomic_load_n(&g_nr_installed, __ATOMIC_ACQUIRE)) {
         g_nr_install_st = 0;
     }
+    ufl23_reset();
 }
 
 static void nr_v2_detach(void) {
     REL(g_nr_owner_alive, 0u);
+    ufl23_detach();
 }
 
 static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
@@ -1498,6 +1524,7 @@ static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
                                                   &g_v2_nr_ops);
         if (rc != 0) g_nr_install_st = rc;
     }
+    ufl23_owner_tick(now_ns, g_nr_install_st, test_mode);
     u32 req = ACQ(g_nr_cmd_seq);
     if (req != g_nr_ack_seq) {
         u32 row = g_nr_cmd_row;

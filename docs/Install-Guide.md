@@ -18,7 +18,7 @@
    - 电池电量建议 **≥ 50%**（建议满电），准备一根稳定可靠的 USB-C 数据线，直接插电脑主板 USB 口（避免劣质扩展坞）。
 3. **备份重要资料 & 刷 Stage 1 建议单卡或空卡槽**
    - 提前导出存储卡上的重要照片与视频。准备一张常用的 CFexpress Type A（或高速 SD）卡。
-   - **重要提示**：执行第 1 步 `install-stage1`（或卸载 `restore-stage1`）时，建议**只插单卡或先拔出卡槽 2 存储卡**（部分双高速 CFexpress Type A 卡在 USB 模式同时卸载耗时较长，可能触发刷写前安全中止 `FAIL_IM_ELF_ALIVE`，不会写入闪存；改为单卡即可一次通过）。
+   - **重要提示**：执行第 1 步 `install-stage1`（或卸载 `restore-stage1`）时无需插卡，建议**双卡槽空置（或仅插单卡）**，并确认 **`MENU → 设置 → USB → USB连接模式 = 大容量存储`**；若触发刷写前安全中止 `FAIL_IM_ELF_ALIVE`（零写闪存），请取出全部存储卡、开启飞行模式并关闭 **`USB供电（USB Power Supply）`** 后拔电池冷启重试。
 4. **设置相机 USB 连接模式**
    - 进入 `MENU → 设置 → USB → USB连接模式`，选择 **大容量存储（Mass Storage）**。
    - 建议临时关闭自动关机温度/省电休眠或确保操作期间相机保持唤醒状态。
@@ -135,7 +135,7 @@ python tools/a1_manager.py enable-loader
 
 ---
 
-## 第 3 步：复制 V2.00 插件与 AI 模型到存储卡（完成！）
+## 第 3 步：复制 V2.10 插件与 AI 模型到存储卡（完成！）
 
 把存储卡插进电脑读卡器（假设盘符为 `E:`），任选以下两种方式之一：
 
@@ -143,12 +143,12 @@ python tools/a1_manager.py enable-loader
   ```bash
   python tools/a1_manager.py install-card E:/
   ```
-  *(如果只需使用预拍 / 全时 DMF / 视频眼部 AF、暂不需要 AI 主体识别，或卡上已有最新 `A1MODELS/`，可加 `--plugin-only` 仅更新插件本体。)*
-- **方式 B（手动复制）**：打开本仓库的 [`card-files/`](../card-files/) 文件夹（或解压 `release/Sony-A1-Plugin-v2.00-full.zip`），将 **`A1PLUGIN.SO`**、**`A1PLUGIN.SHA`** 和 **`A1MODELS/`** 文件夹**直接复制到存储卡根目录**（与 `DCIM` 文件夹同一层，不要用记事本打开保存 `.SHA`）：
+  *(如果只需使用预拍 / FL2·FL3 / 全时 DMF / 视频眼部 AF、暂不需要 AI 主体识别，或卡上已有 V2.00 同款 `A1MODELS/`，可加 `--plugin-only` 仅更新插件本体；如卡根目录已有 `A1FL23A.CFG` / `A1FL23B.CFG` 外观配置文件，保留即可。)*
+- **方式 B（手动复制）**：打开本仓库的 [`card-files/`](../card-files/) 文件夹（或解压 `release/Sony-A1-Plugin-v2.10-full.zip`），将 **`A1PLUGIN.SO`**、**`A1PLUGIN.SHA`** 和 **`A1MODELS/`** 文件夹**直接复制到存储卡根目录**（与 `DCIM` 文件夹同一层，不要用记事本打开保存 `.SHA`）：
   ```text
   存储卡根目录/
   ├── DCIM/
-  ├── A1PLUGIN.SO      (604,640 字节)
+  ├── A1PLUGIN.SO      (999,032 字节)
   ├── A1PLUGIN.SHA     (65 字节，Unix LF)
   └── A1MODELS/        (19 个核心 .BIN 模型，共 18.25 MiB)
   ```

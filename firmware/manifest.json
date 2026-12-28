@@ -1,7 +1,7 @@
 {
   "project": "Sony-A1-Plugin",
-  "release_version": "2.00",
-  "plugin_version": "V2.00",
+  "release_version": "2.10",
+  "plugin_version": "V2.10",
   "target_model": "Sony ILCE-1 (Gen-1)",
   "target_firmware": "4.00",
   "device_info": {
@@ -99,13 +99,13 @@
     },
     "card_plugin_so": {
       "path": "card-files/A1PLUGIN.SO",
-      "size": 604640,
-      "sha256": "a11c789d35ff67f2b1018e219a27b0f32c0b807ab6a4afaf401dc85d394d98d8"
+      "size": 999032,
+      "sha256": "41b4fdc9b3fcb392cded518f66282fd84e80f319e458106de87e4e4655428ddc"
     },
     "card_plugin_sha": {
       "path": "card-files/A1PLUGIN.SHA",
       "size": 65,
-      "sha256": "ef0f2052cc1de3ef75af314117bc980fc6029bf345c04d51266b1337ce0d66e2"
+      "sha256": "e27320764173d0a56496bc3ce2514faff0c6ad7a6582d4025d1dbead804936ad"
     }
   },
   "ai_models": {

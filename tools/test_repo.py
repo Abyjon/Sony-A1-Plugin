@@ -40,8 +40,8 @@ class RepoIntegrityTests(unittest.TestCase):
         model_names = sorted(manifest["ai_models"].keys())
         self.assertEqual(len(model_names), 19)
 
-        full_zip = ROOT / "release" / "Sony-A1-Plugin-v2.00-full.zip"
-        only_zip = ROOT / "release" / "Sony-A1-Plugin-v2.00-plugin-only.zip"
+        full_zip = ROOT / "release" / "Sony-A1-Plugin-v2.10-full.zip"
+        only_zip = ROOT / "release" / "Sony-A1-Plugin-v2.10-plugin-only.zip"
         self.assertTrue(full_zip.is_file())
         self.assertTrue(only_zip.is_file())
 
@@ -53,14 +53,14 @@ class RepoIntegrityTests(unittest.TestCase):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
             for name in model_names:
                 self.assertEqual(zf.read(f"A1MODELS/{name}"), (ROOT / "card-files" / "A1MODELS" / name).read_bytes())
-            self.assertIn("V2.00", zf.read("使用说明.txt").decode("utf-8"))
+            self.assertIn("V2.10", zf.read("使用说明.txt").decode("utf-8"))
 
         with zipfile.ZipFile(only_zip) as zf:
             self.assertIsNone(zf.testzip())
             self.assertEqual(sorted(zf.namelist()), ["A1PLUGIN.SHA", "A1PLUGIN.SO", "使用说明.txt"])
             for name in ("A1PLUGIN.SO", "A1PLUGIN.SHA"):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
-            self.assertIn("V2.00", zf.read("使用说明.txt").decode("utf-8"))
+            self.assertIn("V2.10", zf.read("使用说明.txt").decode("utf-8"))
 
         sha_lines = (ROOT / "release" / "SHA256SUMS.txt").read_text(encoding="ascii").strip().splitlines()
         expected_lines = [
@@ -123,7 +123,7 @@ class RepoIntegrityTests(unittest.TestCase):
     def test_05_all_markdown_links_and_cleanliness(self):
         md_files = list(ROOT.rglob("*.md"))
         self.assertGreaterEqual(len(md_files), 10)
-        internal_leak = re.compile(r"\b7\.(4\d\d|5\d\d|6\d\d|7\d\d|8\d\d)\b")
+        internal_leak = re.compile(r"\b7\.(4\d\d|5\d\d|6\d\d|7\d\d|8\d\d|9\d\d)\b")
         for doc in md_files:
             text = doc.read_text(encoding="utf-8")
             self.assertIsNone(internal_leak.search(text), f"Internal session ref leaked in {doc}")

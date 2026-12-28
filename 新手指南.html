@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
-<title>Sony α1 (ILCE-1 4.00) · V2.00 整合插件新手指南</title>
+<title>Sony α1 (ILCE-1 4.00) · V2.10 整合插件新手指南</title>
 <style>
 *{box-sizing:border-box}
 body{font:16px/1.75 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;margin:0;color:#1f2937;background:#eef2f6}
@@ -40,8 +40,8 @@ section[hidden]{display:none}
 <body>
 <main>
 <header>
-  <small>SONY ILCE-1（第一代 α1）· 官方 4.00 固件 · 整合版插件 V2.00</small>
-  <h1>V2.00 整合扩展插件新手指南（预拍 · AI 识别 · 全时 DMF）</h1>
+  <small>SONY ILCE-1（第一代 α1）· 官方 4.00 固件 · 整合版插件 V2.10</small>
+  <h1>V2.10 整合扩展插件新手指南（FL2/FL3 · 预拍 · AI 识别 · 全时 DMF）</h1>
   <p>面向<strong>原厂 ILCE-1 4.00 相机</strong>的纯本地离线向导页：勾选核对每一步安装进度、浏览器本地校验卡包 SHA-256、预览原生「扩展设置」菜单与预拍 C 键开关。本网页不联网、不访问相机。</p>
   <nav>
     <a href="#prep">1. 机型核对</a>
@@ -71,7 +71,7 @@ section[hidden]{display:none}
   <p>Windows 用户可直接双击本仓库根目录的 <code>A1-Tool.bat</code> 打开中文交互菜单，按顺序勾完以下几步：</p>
   <label><input type="checkbox"><span class="step-tag">准备</span>运行 <code>status</code>（菜单选 2），确认显示 <code>ILCE-1 (Gen-1) Official Firmware 4.00</code> 与两项 <code>STOCK</code>。</label>
   <label><input type="checkbox"><span class="step-tag">可选</span>运行 <code>backup-nor</code>（选 4）→ 等 35 秒 → 拔电池冷启 → 运行 <code>fetch-nor-backup</code>（选 5），把原厂 18 MiB NOR 备份存在本地 <code>backups/</code>。</label>
-  <label><input type="checkbox"><span class="step-tag">Step 1</span><strong>单卡或空卡槽</strong>状态下运行 <code>install-stage1</code>（选 6）输入 <code>YES</code>。<strong>紧盯机身存取灯：闪烁期间严禁拔电池！</strong>等指示灯由闪烁转为<strong>彻底熄灭</strong>后再等 3 秒，拔线并<strong>拔插电池冷启</strong>。</label>
+  <label><input type="checkbox"><span class="step-tag">Step 1</span><strong>空卡槽（或单卡）</strong>状态下运行 <code>install-stage1</code>（选 6）输入 <code>YES</code>（如遇 <code>FAIL_IM_ELF_ALIVE</code> 请拔掉两张卡、开飞行模式并关闭 <code>USB供电</code> 后冷启重试）。<strong>紧盯机身存取灯：闪烁期间严禁拔电池！</strong>等指示灯由闪烁转为<strong>彻底熄灭</strong>后再等 3 秒，拔线并<strong>拔插电池冷启</strong>。</label>
   <label><input type="checkbox"><span class="step-tag">验证</span>重连 USB 运行 <code>verify-stage1</code>（选 7），确认输出 <code>STATUS=STAGE1_PATCH_COMPLETE</code> 与 <code>PASS</code>。</label>
   <label><input type="checkbox"><span class="step-tag">Step 2a</span>运行 <code>install-loader</code>（选 8）放置 <code>/usr/tool/libefence.so</code>，确认 <code>/usr</code> 挂回只读 <code>ro</code> → 拔线<strong>拔插电池冷启</strong>确认正常开机。</label>
   <label><input type="checkbox"><span class="step-tag">Step 2b</span>重连 USB 运行 <code>enable-loader</code>（选 9）启用单进程卡载引导器 → 先插一张空卡<strong>拔插电池冷启</strong>确认无插件也能正常开机。</label>
@@ -108,7 +108,7 @@ section[hidden]{display:none}
     <button id="reset" type="button">恢复开机默认</button>
   </div>
   <p id="meaning" class="tip" aria-live="polite">开机默认：预拍关闭（预设 0.5 秒）。单按未设置 C 键或在「扩展设置」中选择时长即可开启；全时 DMF 与主体识别默认开启。</p>
-  <div class="tip"><strong>其他功能速查：</strong>① <strong>AI 识别速度「高精度」</strong>在「识别对象」切至 6 类单类专项（鸟/人/动物/昆虫/飞机/汽车）后自动显示；② <strong>全时 DMF</strong> 在 AF-S/AF-C 下直接主动拧环即可微调（内含 30-tick 防误触死区）；③ <strong>视频动物/鸟眼 AF</strong> 直接在原厂 <code>脸/眼摄体检测</code> 菜单选择即可。</div>
+  <div class="tip"><strong>其他功能速查：</strong>① <strong>创意外观 FL2 / FL3</strong> 直接出现在机身原生 <code>MENU → 创意外观</code>、<code>Fn</code> 菜单与待机拨轮（<code>VV2 ↔ FL ↔ FL2 ↔ FL3 ↔ IN</code>），支持照片与普通视频、横竖屏图标及卡根目录 <code>A1FL23A/B.CFG</code> 自动保存；② <strong>AI 识别速度「高精度」</strong>在「识别对象」切至 6 类单类专项（鸟/人/动物/昆虫/飞机/汽车）后自动显示；③ <strong>全时 DMF</strong> 在 AF-S/AF-C 下直接主动拧环即可微调（内含 30-tick 防误触死区）；④ <strong>视频动物/鸟眼 AF</strong> 直接在原厂 <code>脸/眼摄体检测</code> 菜单选择即可。</div>
 </section>
 
 <section id="uninstall">
@@ -124,7 +124,7 @@ section[hidden]{display:none}
 const el = id => document.getElementById(id);
 const adviceMap = {
   stock400: '原厂 4.00 路线：请按顺序完成下方「第二步（机身安装）」和「第三步（拷卡与校验）」。全程只需做一次！',
-  installed: '机身底座与加载器已就绪：直接跳到下方「第三步（拷卡与校验）」复制 V2.00 插件与 A1MODELS/ 即可（无需重刷机身）。',
+  installed: '机身底座与加载器已就绪：直接跳到下方「第三步（拷卡与校验）」复制 V2.10 插件与 A1MODELS/ 即可（无需重刷机身；从 V2.00 升级无需重拷模型）。',
   other: '不兼容！本项目严格仅限第一代 ILCE-1 官方 4.00 固件，请勿在其他机型或版本上尝试。',
   '': '请选择上方机身状态，页面会自动展示你需要的操作步骤。'
 };
@@ -136,7 +136,7 @@ el('bodyState').onchange = e => {
   el('card').hidden = !(v === 'stock400' || v === 'installed');
 };
 
-const expected = 'a11c789d35ff67f2b1018e219a27b0f32c0b807ab6a4afaf401dc85d394d98d8';
+const expected = '41b4fdc9b3fcb392cded518f66282fd84e80f319e458106de87e4e4655428ddc';
 async function inspect(files) {
   const find = name => files.find(f => f.name.toUpperCase() === name);
   if (find('A1PLUGIN.OFF') || find('PRECAP.OFF')) {
@@ -147,21 +147,21 @@ async function inspect(files) {
   if (!so || !sha || files.length !== 2) {
     return '请同时且只选中 A1PLUGIN.SO 和 A1PLUGIN.SHA 两个文件。';
   }
-  if (so.size !== 604640 || sha.size !== 65) {
-    return '文件大小不符：V2.00 原包应为 A1PLUGIN.SO (604,640 字节) 和 A1PLUGIN.SHA (65 字节)。';
+  if (so.size !== 999032 || sha.size !== 65) {
+    return '文件大小不符：V2.10 原包应为 A1PLUGIN.SO (999,032 字节) 和 A1PLUGIN.SHA (65 字节)。';
   }
   const hash = Array.from(
     new Uint8Array(await crypto.subtle.digest('SHA-256', await so.arrayBuffer())),
     x => x.toString(16).padStart(2, '0')
   ).join('');
   if (hash !== expected) {
-    return '校验失败：A1PLUGIN.SO 的 SHA-256 与 V2.00 不一致，请重新下载原包。';
+    return '校验失败：A1PLUGIN.SO 的 SHA-256 与 V2.10 不一致，请重新下载原包。';
   }
   const shaText = String.fromCharCode(...new Uint8Array(await sha.arrayBuffer()));
   if (shaText !== expected + '\n') {
     return '校验失败：A1PLUGIN.SHA 内容或换行符被修改（必须为 64 位小写哈希 + Unix LF），请勿用记事本编辑。';
   }
-  return '通过：A1PLUGIN.SO 与 A1PLUGIN.SHA 完全匹配 V2.00！安全弹出存储卡并插卡拔电池冷启即可（AI 识别另需卡根目录 A1MODELS/ 19 个模型）。';
+  return '通过：A1PLUGIN.SO 与 A1PLUGIN.SHA 完全匹配 V2.10！安全弹出存储卡并插卡拔电池冷启即可（AI 识别另需卡根目录 A1MODELS/ 19 个模型）。';
 }
 
 let seq = 0;

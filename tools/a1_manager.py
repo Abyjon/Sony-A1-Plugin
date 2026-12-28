@@ -519,7 +519,7 @@ def cmd_install_card(drive_str: str, plugin_only: bool = False) -> int:
         print(f"Synced A1MODELS/ ({len(manifest['ai_models'])} models: {copied} copied, {skipped} already up-to-date)")
         obsolete = [p.name for p in models_dir.iterdir() if p.is_file() and p.name.upper().endswith("_160.BIN")]
         if obsolete:
-            print(f"[INFO] Obsolete *_160.BIN models detected in {models_dir} (no longer used by V2.00): {', '.join(sorted(obsolete))}")
+            print(f"[INFO] Obsolete *_160.BIN models detected in {models_dir} (no longer used by V2.00+): {', '.join(sorted(obsolete))}")
         card_verify.check_card(root, require_models=True)
     else:
         card_verify.check_card(root, require_models=False)
@@ -716,7 +716,7 @@ def interactive_menu() -> int:
         print("    7. Step 1b : Verify Stage 1 (after cold boot)")
         print("    8. Step 2a : Install Card Auto-Loader (/usr/tool/libefence.so)")
         print("    9. Step 2b : Enable Card Auto-Loader (after cold boot)")
-        print("   10. Step 3  : Copy & verify V2.00 plugin + 19 AI models to card")
+        print(f"   10. Step 3  : Copy & verify {manifest['plugin_version']} plugin + 19 AI models to card")
         print("  [Card & Diagnostics]")
         print("   11. Verify plugin & AI models on memory card")
         print("   12. Temporarily disable plugin on card (create A1PLUGIN.OFF)")
