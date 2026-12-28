@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * UIPC v4 runtime CP patching protocol originates from Pilot (https://github.com/Himpq/Pilot, GPL-3.0).
+ * Adapted for Sony ILCE-1 (gen-1) official firmware 4.00.
+ */
 #include <stdint.h>
 
 /* ILCE-1 (gen-1) 4.00 Minimal CP UIPC v4 Patch Handler

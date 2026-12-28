@@ -235,4 +235,4 @@ Sony-A1-Plugin/
 
 ## ⚖️ 开源协议与致谢
 
-本项目以 **[GNU GPL v3.0](LICENSE)** 协议开源；特别鸣谢 **[@bblabu123](https://github.com/bblabu123)** 贡献副厂镜头 AF-C 30 fps 核心引擎（R21）。详见 [NOTICE.md](NOTICE.md) 中的免责声明与第三方组件致谢（[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)、PyUSB、libusb 等）。
+本项目以 **[GNU GPL v3.0](LICENSE)** 协议开源；特别鸣谢 **[@bblabu123](https://github.com/bblabu123)** 贡献副厂镜头 AF-C 30 fps 核心引擎（R21），以及 **[Pilot](https://github.com/Himpq/Pilot)**（[@Himpq](https://github.com/Himpq)，GPL-3.0）提供的 UIPC v4 协议设计。详见 [NOTICE.md](NOTICE.md) 中的免责声明与第三方组件致谢（[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)、PyUSB、libusb 等）。

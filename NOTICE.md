@@ -12,6 +12,7 @@
 
 ## 3. 社区贡献者与第三方开源致谢
 - **[@bblabu123](https://github.com/bblabu123)**（GPL-3.0）：贡献 `V2.50` 中集成的 **R21 副厂镜头 AF-C 30 fps 高速连拍核心引擎**（`src/unified/cp_r21/`：`plan.c`、`r12.ld`、`r30.h`）。
+- **[Pilot](https://github.com/Himpq/Pilot)**（[@Himpq](https://github.com/Himpq)，GPL-3.0）：`src/stage1/cp_uipc_v4/` 中的 **UIPC v4 运行期 CP 内存修补协议**源自 Pilot 项目，在此适配至初代 ILCE-1 4.00。
 - **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)**（MIT License）：`tools/vendor/pmca/` 复用其固定提交版本的索尼 USB 服务通道协议实现。
 - **[PyUSB](https://github.com/pyusb/pyusb)**（BSD-3-Clause）与 **[libusb / libusb-package](https://libusb.info/)**（LGPL-2.1）：提供跨平台 USB 底层传输支持。
 - **[PyCryptodomex](https://www.pycryptodome.org/)**（BSD-2-Clause / Public Domain）：用于索尼 USB 服务认证加密握手。

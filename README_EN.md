@@ -189,4 +189,4 @@ If this project brought new life to your original Sony α1, you are welcome to t
 
 ## 📄 License & Credits
 
-Licensed under **[GNU GPL v3.0](LICENSE)**. Special thanks to **[@bblabu123](https://github.com/bblabu123)** for contributing the R21 3rd-party lens AF-C 30 fps engine. See [NOTICE.md](NOTICE.md) for disclaimers and third-party attributions (`Sony-PMCA-RE`, `pyusb`, `libusb`, `Zig`).
+Licensed under **[GNU GPL v3.0](LICENSE)**. Special thanks to **[@bblabu123](https://github.com/bblabu123)** for contributing the R21 3rd-party lens AF-C 30 fps engine, and to **[Pilot](https://github.com/Himpq/Pilot)** ([@Himpq](https://github.com/Himpq), GPL-3.0) from which the UIPC v4 CP patching protocol originates. See [NOTICE.md](NOTICE.md) for disclaimers and third-party attributions (`Sony-PMCA-RE`, `pyusb`, `libusb`, `Zig`).
