@@ -135,7 +135,7 @@ python tools/a1_manager.py enable-loader
 
 ---
 
-## 第 3 步：复制 V2.10 插件与 AI 模型到存储卡（完成！）
+## 第 3 步：复制 V2.50 插件与 AI 模型到存储卡（完成！）
 
 把存储卡插进电脑读卡器（假设盘符为 `E:`），任选以下两种方式之一：
 
@@ -143,12 +143,12 @@ python tools/a1_manager.py enable-loader
   ```bash
   python tools/a1_manager.py install-card E:/
   ```
-  *(如果只需使用预拍 / FL2·FL3 / 全时 DMF / 视频眼部 AF、暂不需要 AI 主体识别，或卡上已有 V2.00 同款 `A1MODELS/`，可加 `--plugin-only` 仅更新插件本体；如卡根目录已有 `A1FL23A.CFG` / `A1FL23B.CFG` 外观配置文件，保留即可。)*
-- **方式 B（手动复制）**：打开本仓库的 [`card-files/`](../card-files/) 文件夹（或解压 `release/Sony-A1-Plugin-v2.10-full.zip`），将 **`A1PLUGIN.SO`**、**`A1PLUGIN.SHA`** 和 **`A1MODELS/`** 文件夹**直接复制到存储卡根目录**（与 `DCIM` 文件夹同一层，不要用记事本打开保存 `.SHA`）：
+  *(如果只需使用预拍 / 副厂 30fps / FL2·FL3 / 全时 DMF / 视频眼部 AF、暂不需要 AI 主体识别，或卡上已有 V2.00/V2.10 同款 `A1MODELS/`，可加 `--plugin-only` 仅更新插件本体；如卡根目录已有 `A1FL23A/B.CFG` 或 `A1EX2A/B.CFG` 配置文件，保留即可。)*
+- **方式 B（手动复制）**：打开本仓库的 [`card-files/`](../card-files/) 文件夹（或解压 `release/Sony-A1-Plugin-v2.50-full.zip`），将 **`A1PLUGIN.SO`**、**`A1PLUGIN.SHA`** 和 **`A1MODELS/`** 文件夹**直接复制到存储卡根目录**（与 `DCIM` 文件夹同一层，不要用记事本打开保存 `.SHA`）：
   ```text
   存储卡根目录/
   ├── DCIM/
-  ├── A1PLUGIN.SO      (999,032 字节)
+  ├── A1PLUGIN.SO      (1,037,144 字节)
   ├── A1PLUGIN.SHA     (65 字节，Unix LF)
   └── A1MODELS/        (19 个核心 .BIN 模型，共 18.25 MiB)
   ```
@@ -158,4 +158,4 @@ python tools/a1_manager.py enable-loader
 1. 在电脑上**安全弹出**存储卡。
 2. 相机保持关机，插入这张存储卡（插卡槽 1 或卡槽 2 均可；建议只在常用的一张卡上放插件）。
 3. **取出并重新装入电池，执行一次完整冷启**，开机等待进入取景画面（先不要插 USB）。
-4. 按 `MENU → 设置 → 扩展设置` 确认 6 行原生菜单正常出现，然后打开 **[拍摄使用教程](Usage-Guide.md)** 开始体验！
+4. 按 `MENU → 设置 → 扩展设置` 确认 8 行原生菜单正常出现，然后打开 **[拍摄使用教程](Usage-Guide.md)** 开始体验！

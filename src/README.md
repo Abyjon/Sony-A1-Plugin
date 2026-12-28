@@ -26,12 +26,13 @@ src/
 │   │   ├── engine.c             # CP 30 fps 环形缓冲滚动 / 驱逐 / 提交引擎
 │   │   └── link.ld              # CP VA 0x0010A000 链接脚本
 │   └── ap_precap_live.c         # 纯预拍 + 视频眼部 AF 独立版参考源码（V1.69）
-├── unified/                     # 第 3 层（V2.10 整合插件完整源码）
-│   ├── ap/                      # AArch64 整合主控：预拍(S1+AF-ON)、多语原生菜单桥、NEON 提速 AI (r2_speed/)、FL2/FL3 机身适配(rotation/restore)、全时 DMF 同步
+├── unified/                     # 第 3 层（V2.50 整合插件完整源码）
+│   ├── ap/                      # AArch64 整合主控：预拍(三档触发+34语提示条)、8 行自动记忆菜单桥、NEON 提速 AI (r2_speed/)、FL2/FL3 机身适配(wake/choice/persist/rotation)、R21 控制(burst.h)、全时 DMF 同步
 │   ├── cp_precap_awb/           # CP Page 0 扩展：预拍首保留帧 AWB 锁定修正（awb.S）
 │   ├── cp_ai_p1/                # CP Page 1 (0x0010B000)：AI 候选注入与实时跟踪联动引擎
 │   ├── cp_h10/                  # CP Page 2 (0x00113000)：H10 原生 STAPLE 重锚 + AF-S/AF-C 全时 DMF 引擎
-│   └── cp_fl23/                 # CP Page 3 (0x00114000)：原生 FL2 / FL3 创意外观引擎与横竖双套图标数据
+│   ├── cp_fl23/                 # CP Page 3 (0x00114000)：原生 FL2 / FL3 创意外观引擎与横竖双套图标数据
+│   └── cp_r21/                  # CP Page 4 (0x00118000)：R21 副厂镜头 AF-C 30 fps 引擎（@bblabu123 贡献：plan.c / r12.ld / r30.h）
 └── hud-preview/                 # 早期 V1.69 离线 HUD 示意图生成器参考源码（电脑端）
     ├── precap_display.h         # 摘自 ap_precap_live.c 的 HUD 字形与布局逻辑
     └── preview.c                # 生成早期 V1.69 precap-*.svg 的独立命令行工具
@@ -55,4 +56,4 @@ src/
 zig cc -O1 src/hud-preview/preview.c -o preview.exe
 ./preview.exe
 ```
-*(V2.10 整合版已改为直接使用原生 `MENU → 设置 → 扩展设置` 菜单，详见 `images/menu-extension-*.png`。)*
+*(V2.50 整合版已改为直接使用原生 `MENU → 设置 → 扩展设置` 菜单，详见 `images/menu-extension-*.png`。)*

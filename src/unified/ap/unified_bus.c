@@ -710,7 +710,7 @@ typedef struct hud_color4 Ink;
 static const Ink paper={221,221,221,255}, orange={255,136,17,255},
     shade={34,34,34,255}, cell={51,51,51,255}, faint={128,128,128,255},
     dark={0,0,0,255}, cyan={136,221,255,255};
-#include "native_panel.h"
+#include "notice_panel.h"
 static void label(Rect *r,u32 *n,u32 id,u32 x,u32 cy,int center,Ink ink) {
     if(nt_collect){nt_put(id,x,cy,center,ink);return;}
     const UiLabel *s=&labels_zh[id];
@@ -742,35 +742,7 @@ static int pc_notice(const UnifiedHudBox *b) {
     return !b->menu_open && b->toast_on &&
         (rd_le32(b->toast4)==rd_le32("PCON") || rd_le32(b->toast4)==rd_le32("PCOF"));
 }
-/* Keep text clear of the lower-right histogram. Cache the outlined text in
- * the same UI-thread pool as the settings panel, also on repeated draws. */
-static void hud_precap_notice(Rect *r,u32 *n,const UnifiedHudBox *b,u32 cw,u32 ch) {
-    u32 side=cw>=600?70:32, width=cw-side*2, cy=ch-88, x=side+width/7;
-    u32 value=b->toast4[3]=='N'?TX_ON:TX_OFF;
-    Ink white={249,249,249,255}, amber={255,130,32,255};
-    hud_add_rect(r,n,side,cy-26,width,52,(Ink){12,12,12,135});
-    nt_n=0;
-    if(nt_available()) {
-        static const signed char dx[]={-1,1,0,0,0},dy[]={0,0,-1,1,0};
-        u32 tx=x+nt_glyphs[NT_CAMERA].advance+2;
-        for(u32 k=0;k<5;k++) {
-            Ink fg=k==4?white:dark;
-            nt_put(NT_CAMERA,x+dx[k],cy+dy[k],0,fg);
-            nt_put(TX_PC_NOTICE,tx+dx[k],cy+dy[k],0,fg);
-            nt_put(value,tx+nt_glyphs[TX_PC_NOTICE].advance+3+dx[k],cy+dy[k],0,k==4?amber:dark);
-        }
-        if(nt_commit())return;
-        nt_broken=1;
-    }
-    nt_hide_from(0);
-    hud_add_rect(r,n,x,cy-7,18,13,white);
-    hud_add_rect(r,n,x+5,cy-10,8,3,white);
-    hud_add_rect(r,n,x+6,cy-4,6,6,dark);
-    hud_add_hollow_rect(r,n,x+12,cy,x+25,cy+10,2,cw,ch,white);
-    label(r,n,TX_PC_NOTICE,x+30,cy,0,white);
-    label(r,n,value,x+34+labels_zh[TX_PC_NOTICE].w,cy,0,amber);
-}
-
+#include "notice.inc"
 static void hud_append_toast_pill(struct hud_rect_spec *rects, u32 *cnt,
                                   const UnifiedHudBox *b, u32 cw, u32 ch) {
     struct hud_color4 col_border = b->toast_is_off ? (struct hud_color4){130u, 130u, 130u, 255u}
@@ -1408,6 +1380,7 @@ static int umenu_item_selectable(u32 idx) {
 
 #include "settings_impl.h"
 #include "native_menu_bridge.h"
+#include "language.inc"
 
 /* Lock-free snapshot + owner-thread command channel bridging Sony's AppFw UI thread
  * with unified_bus's menu owner thread (zero cross-thread mutation of V2 state). */
@@ -1416,8 +1389,9 @@ static volatile u32 g_nr_snap_row_en = 0x3Fu;
 static volatile u32 g_nr_snap_opt_en = 0x007FFFFFu;
 static const    u32 g_nr_speed_vals[2] = { 0u, 2u }; /* 0=标准(192), 1=高精度(256); 极速(1) removed */
 static const    u32 g_nr_row_key[NR_ROWS] = {
-    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF
+    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21
 };
+#include "preferences.inc"
 static volatile u32 g_nr_ui_lock     = 0u;
 static volatile u32 g_nr_cmd_seq     = 0u;
 static volatile u32 g_nr_cmd_row     = 0u;
@@ -1435,10 +1409,13 @@ static void nr_v2_refresh_snapshot(void) {
     REL(g_nr_snap_idx[3], (settings_get(V2_SPEED) == 2u) ? 1u : 0u);
     REL(g_nr_snap_idx[4], settings_get(V2_RT));
     REL(g_nr_snap_idx[5], settings_get(V2_FTDMF));
+    REL(g_nr_snap_idx[6], ext_trigger);
 
     u32 has_ai = umenu_item_selectable(UM_AI_TOGGLE) ? 1u : 0u;
     u32 ai_on  = (has_ai && uai_get_enabled()) ? 1u : 0u;
     u32 rmask  = 1u | (has_ai << 1) | (ai_on ? 0x1Cu : 0u) | (1u << 5);
+    REL(g_nr_snap_idx[7],burst_choice);
+    rmask|=3u<<6;
     REL(g_nr_snap_row_en, rmask);
 
     u32 omask = 0u;
@@ -1499,6 +1476,7 @@ static const A1NativeMenuOps g_v2_nr_ops = {
 };
 
 static void nr_v2_reset(void) {
+    memset(&pref,0,sizeof pref);ext_trigger=2;burst_choice=1u;
     REL(g_nr_owner_alive, 0u);
     REL(g_nr_cmd_seq, 0u);
     REL(g_nr_ack_seq, 0u);
@@ -1535,6 +1513,7 @@ static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
             u32 key = g_nr_row_key[row];
             u32 val = (key == V2_DURATION) ? durations[idx] : (key == V2_SPEED) ? g_nr_speed_vals[idx] : idx;
             ok = settings_set(key, val, cur_subj, now_ns);
+            if(ok)pref_mark(row,now_ns);
         }
         nr_v2_refresh_snapshot();
         REL(g_nr_ack_ok, ok ? 1u : 0u);
@@ -1574,6 +1553,9 @@ __attribute__((visibility("default"))) u32 unified_test_native_menu_read_snap(u3
 void umenu_poll(int s1, int s2, int c_key, int live_view, int shooting_now,
                 u32 cur_subj, u64 now_ns, int test_mode) {
     nr_v2_owner_tick(cur_subj, now_ns, test_mode);
+    if(!test_mode && g_nr_install_st>0 && live_view && !c_key && !s1 && !s2 && !shooting_now && !uprecap_is_busy()){
+        pref_idle(cur_subj,now_ns);
+    }
     if (g_hb.toast_on && (!live_view || now_ns >= g_toast_expire_ns))
         uhud_clear_toast();
     if (live_view) uai_on_sony_subj_conflict_check(cur_subj, now_ns);
@@ -1590,6 +1572,7 @@ void umenu_poll(int s1, int s2, int c_key, int live_view, int shooting_now,
     g_um_c_down = c_key ? 2u : 0u;
     ++g_um_presses;
     uprecap_on_menu_toggle(now_ns);
+    pref_mark(0,now_ns);
     nr_v2_refresh_snapshot();
     u32 en = uprecap_get_enabled();
     uhud_show_toast4(en ? "PCON" : "PCOF", !en, now_ns, test_mode);

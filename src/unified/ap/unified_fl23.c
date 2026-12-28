@@ -11,7 +11,7 @@
  *      - Reversible PT_GNU_RELRO vtable interception on Scene 199 detail controller
  *        (0x4e56688..0x4e56828): intercepts all FL2/FL3 detail +/- / reset / confirm / cancel
  *        BEFORE Sony's setting setters ever run; ZERO writes to B+0x0728b808!
- *   2) FlBridge + CP Page 3 (0x00114000..0x00127FFF):
+ *   2) FlBridge + CP Page 3 (0x00114000..0x00117FFF):
  *      - fl_preflight + fl_plan() upload + L2 PTE 0x015E0050 flip + 8x Thumb-2 site CAS
  *      - Shooting / pre-capture / recording / mode-transition drain fence
  *      - Native 9x12 B AP->CP packet delivery over 0x90030001 + CP 0x0117E6E0 readback
@@ -119,7 +119,7 @@ enum {
     FL_CP_L2_PTE_EXEC          = 0x0011463Eu,
     FL_CP_SETTINGS_VA          = 0x0117E6E0u,
     FL_CP_PAGE3_BASE           = 0x00114000u,
-    FL_CP_PAGE3_LEN            = 0x00014000u, /* 0x00114000..0x00127FFF */
+    FL_CP_PAGE3_LEN            = 0x00004000u, /* 0x00114000..0x00117FFF */
 
     /* Fsys flags (verified in appFw.so callers of Fsys_Open @ 0x3022e04) */
     FL_FSYS_READ_FLAG          = 1u,
@@ -442,7 +442,7 @@ static int fl_check_data(const FlPlan *plan,int retained,int readback){
             static const u32 addr[]={0x12ac5b4,0x12ac5f4,0x12ac634,0x12ac674,
                                      0x12b16c4,0x12b19c4,0x12b1cc4,0x12b1fc4};
             if(s->addr!=addr[k-11] || s->size!=(k<15?48u:576u)){g_fl_cp_step=13;return 0;}
-        }else if(s->addr<FL_CP_PAGE3_BASE || s->addr>=0x128000u || s->size>0x128000u-s->addr){
+        }else if(s->addr<FL_CP_PAGE3_BASE || s->addr>=0x118000u || s->size>0x118000u-s->addr){
             g_fl_cp_step=13;return 0;
         }
         if(!retained && k<11)continue;
@@ -563,7 +563,15 @@ static void fl_flush_diag_snap(u32 scene) {
                  0x33393852u,evt.busy,evt.cancelled,evt.errors,evt.source,evt.rc,evt.raw,evt.target,evt.event_ms,evt.writes,evt.failures,evt.stage,evt.io_rc,evt.tries,evt.pending_gen,evt.boot_menu_ms,evt.boot_ui_ms,evt.pb_mask,evt.pb_calls,evt.pb_draw,evt.pb_last,evt.double_steps,
                  0x34393852u,health.mode,health.rec_stat,health.rec_state,health.stopped,health.mode_sync,health.card_attempts,health.card_result,health.card_uid,health.wakes,health.raw_restore,health.retry_count,health.retry_ok,health.last_phase,health.last_mismatch,health.mode_rc,health.neutral,
                  0x33303952u,rotation.mask,rotation.binds,rotation.turns,rotation.refresh,rotation.lost,rotation.rejects,
-                 rotation.error_src,rotation.error_rc,rotation.error_target,rotation.error_ms,rotation.fade_expected,rotation.fade_seen,rotation.request,rotation.rollback};
+                 rotation.error_src,rotation.error_rc,rotation.error_target,rotation.error_ms,rotation.fade_expected,rotation.fade_seen,rotation.request,rotation.rollback,
+                 0x37303952u,action.calls,action.held,action.resumed,action.dropped,action.accepted,
+                 action.uid,action.scene,action.locks,action.flags,action.ticket,action.reason,
+                 action.fade_sent,action.fade_ok,action.fade_fail,action.fade_request,action.fade_value,
+                 0x33313952u,resume_log.queued,resume_log.adopted,resume_log.lost,resume_log.reason,
+                 resume_log.uid,resume_log.scene,resume_log.reg_ok,resume_log.rebound,resume_log.foreign,
+                 resume_log.by_key,resume_log.by_value,resume_log.ordinary,resume_log.last_key,
+                 resume_log.late,resume_log.base,resume_log.imported,resume_log.write_gen,
+                 resume_log.alias_echo,resume_log.wake_busy};
     i64 ex=fl_sc6(FL_SYS_openat,FL_AT_FDCWD,(i64)"/tmp_wbshd/a1-fl23-extra.tmp",FL_O_WR_CT,0644,0,0);
     if(ex>=0){
         i64 sz=fl_sc6(FL_SYS_write,ex,(i64)extra,sizeof(extra),0,0,0);
@@ -672,7 +680,7 @@ static u32 fl_compute_flags(void) {
     return flags;
 }
 
-/* ==================== CP Page 3 Owner (0x00114000..0x00127FFF) ==================== */
+/* ==================== CP Page 3 Owner (0x00114000..0x00117FFF) ==================== */
 
 static int fl_cp_verify_already_installed(void) {
     u32 magic = 0u, pte = 0u;
@@ -938,27 +946,61 @@ static void fl_bridge_resume(void *owner) {
     }
 }
 
+static u32 fl_cb_get_stock(void);
+static u32 fl_cb_locked(void);
+static u32 fl_cb_fl_locked(void);
+static int fade_current(const FlPacket *p,u32 ticket,u32 uid,u32 movie){
+    const FlUi *a=&g_fl_ui;
+    int k=fl_index(uid);
+    if(k<1 || p->kind!=5 || p->key!=0x40f5 || p->token!=g_fl_bridge.request_id ||
+       !a->ready || !a->opened || !ticket || a->ticket!=ticket || a->draft.selected!=uid ||
+       p->value!=(u8)a->draft.look[k].p[3] || a->flags || !g_saved_cp_valid ||
+       !g_fl_bridge.queue.closed || g_fl_bridge.queue.count || !g_fl_cp_installed ||
+       g_fl_failed_closed || g_fl_suspended || (g_wake_pending && a->opened!=FL_RESTORE) || fl_compute_flags() ||
+       fl_cur_movie()!=movie || fl_cb_get_stock()!=5 || fl_cb_locked() || fl_cb_fl_locked())return 0;
+    return !fl_rd_prop_u32(FL_RVA_PROP_WAIT_FIRST) && !fl_rd_prop_u32(FL_RVA_PROP_WAIT_MODE_TR) &&
+           !fl_rd_prop_u32(FL_RVA_PROP_MODE_TR_STAT);
+}
+
 static int fl_bridge_send9(void *owner, const FlPacket *packets, u32 movie) {
     (void)owner;
     if (!packets || movie > 1u) return 0;
     if (g_test_send9_cb) return g_test_send9_cb(packets, movie);
 
+    u32 ticket=g_fl_ui.ticket,uid=g_fl_ui.draft.selected;
     for (u32 i = 0; i < 9u; ++i) {
         if (ubus_uipc_send_raw((const u8 *)&packets[i], (u32)sizeof(FlPacket)) != 0){
             health.last_phase=2;health.last_mismatch=1u<<i;return 0;
         }
     }
     /* Readback verify all 9 fields in CP SETTINGS (0x0117E6E0 + offset) */
-    u32 mismatch=~0u,seen=~0u;
+    u32 mismatch=~0u,seen=~0u,streak=0,resent=0,matched=0;
     for (u32 tries = 0; tries < 30u; ++tries) {
         u8 rb[9];
         if (fl_read_cp_color_settings(rb)) {
             mismatch=0;seen=rb[4];
             for(u32 i=0;i<9;i++)if(rb[i]!=(u8)packets[i].value)mismatch|=1u<<i;
-            if(!mismatch)return 1;
-        }
+            if(!mismatch){
+                if(!resent)return 1;
+                if(!fade_current(&packets[4],ticket,uid,movie))break;
+                if(++matched==2){++action.fade_ok;return 1;}
+            }else matched=0;
+            streak=mismatch==16u ? streak+1 : 0;
+            /* A native FL write can leave only fade stale. Retry just that
+             * key once within the original deadline, never on rollback. */
+            if(!resent && streak==11 && tries<27 && fade_current(&packets[4],ticket,uid,movie)){
+                FlPacket correction=packets[4];
+                if(!(correction.token=++g_fl_req_id))correction.token=++g_fl_req_id;
+                action.fade_request=correction.token;action.fade_value=correction.value;
+                ++action.fade_sent;g_fl_diag_dirty=1;resent=1;
+                if(ubus_uipc_send_raw((const u8 *)&correction,sizeof(correction))!=0){
+                    ++action.fade_fail;health.last_phase=2;health.last_mismatch=16;return 0;
+                }
+            }
+        }else {streak=0;matched=0;}
         ubus_sleep_us(1000u);
     }
+    if(resent)++action.fade_fail;
     rotation.fade_expected=(u8)packets[4].value;rotation.fade_seen=seen;rotation.request=packets[4].token;
     rotation.rollback=packets[4].token!=g_fl_bridge.request_id;
     health.last_phase=3;health.last_mismatch=mismatch;
@@ -1105,6 +1147,9 @@ static int fl_reg_seal(void *ctx, const void *ptr, size_t len) {
 }
 
 static u32 fl_display_get(void);
+static u32 fl_menu_set(u32 uid);
+static u32 fl_anchor_set(u32 uid);
+static u32 fl_menu_select(u32 key);
 static int fl_reg_replace(void *ctx, u32 kind, u32 key, uintptr_t old_v, uintptr_t new_v) {
     (void)ctx;
     if (kind == FL_UXC) {
@@ -1122,6 +1167,10 @@ static int fl_reg_replace(void *ctx, u32 kind, u32 key, uintptr_t old_v, uintptr
         if(new_v==(uintptr_t)&g_fl_view.parent || new_v==(uintptr_t)&g_fl_view.anchor) {
             uintptr_t ptr=(uintptr_t)fl_display_get;
             memcpy(&((FlParent *)new_v)->words[30],&ptr,sizeof(ptr));
+            ptr=(uintptr_t)(new_v==(uintptr_t)&g_fl_view.anchor?fl_anchor_set:fl_menu_set);
+            memcpy(&((FlParent *)new_v)->words[32],&ptr,sizeof(ptr));
+            ptr=(uintptr_t)fl_menu_select;
+            memcpy(&((FlParent *)new_v)->words[34],&ptr,sizeof(ptr));
         }
         return fl_rb_replace((FlStdMap *)(g_appfw_base + FL_RVA_DICT_SETTING), 0, key, old_v, new_v);
     }
@@ -1185,7 +1234,8 @@ static int fl_detail_step(void *self, int delta) {
     int32_t vals[8];
     u32 star = 0u;
     if (fl_detail_read(&g_fl_ui, uid, vals, &star)) {
-        (void)fl_input(t, FL_DETAIL, field, (int)vals[field] + delta);
+        if(fl_input(t, FL_DETAIL, field, (int)vals[field] + delta))
+            note_edit(t,uid,1u<<field);
         __atomic_fetch_add(&g_fl_detail_hits, 1u, __ATOMIC_RELAXED);
     }
     return 1; /* handled: suppress Sony stock 0x1e68864 / 0x223eb64! */
@@ -1229,7 +1279,7 @@ static u32 fl_hook_dt_reset(void *self) {
     if (fl_active_alias_uid()) {
         u32 t = fl_ensure_open_ticket(FL_MENU);
         if (t) {
-            (void)fl_input(t, FL_RESET, 0u, 0);
+            if(fl_input(t, FL_RESET, 0u, 0))note_edit(t,g_fl_ui.draft.selected,255);
             __atomic_fetch_add(&g_fl_detail_hits, 1u, __ATOMIC_RELAXED);
         }
         return 1u; /* suppress Sony 0x22e8334 reset of stock FL! */
@@ -1242,6 +1292,7 @@ static u32 fl_hook_dt_enter(void *self) {
         u32 dest=g_fl_ui.draft.selected;
         int rc = fl_input(g_fl_ui.ticket, FL_ACCEPT, fl_cur_movie(), 1);
         if (rc == FL_OK) {
+            if(edit_ticket==g_fl_ui.ticket)changed|=edits;
             __atomic_fetch_add(&g_fl_commits_ok, 1u, __ATOMIC_RELAXED);
             __atomic_store_n(&g_fl_save_dirty, 1u, __ATOMIC_RELEASE);
         } else {
@@ -1379,6 +1430,7 @@ static int fl_in_dial_scene(void){
     return scene!=699 && fl_is_standby_scene(scene);
 }
 #include "display.h"
+#include "wake.h"
 /* Express only local physical dial deltas in the expanded logical order.
  * Larger jumps, menu/Fn and transitions across scene boundaries stay absolute. */
 static u32 fl_predict(u32 raw){
@@ -1396,7 +1448,20 @@ static u32 fl_predict(u32 raw){
 }
 static __attribute__((noinline,used)) u32 fl_display_get(void){
     u32 v=fl_get();
-    if(!g_fl_ui_published || g_fl_failed_closed || g_fl_suspended || g_wake_pending || !g_fl_ui.ready)return v;
+    if(!g_fl_ui_published || g_fl_failed_closed || g_fl_suspended || !g_fl_ui.ready)return v;
+    if(g_wake_pending)return wake_view(v);
+    /* A lock can make fl_get return the shared physical cell. Keep an
+       uncommitted preview strictly inside the originating menu. */
+    u32 ticket=__atomic_load_n(&choice.ticket,__ATOMIC_ACQUIRE);
+    if(ticket && g_fl_ui.opened && g_fl_ui.ticket==ticket && !g_fl_ui.flags &&
+       g_fl_ui.draft.selected==choice.uid && choice.mode==fl_cur_movie() &&
+       !fl_is_standby_scene(action.scene) && !choice.at_idle &&
+       (fn_scene()==action.scene || (fn_page(action.scene) && fn_page(fn_scene()))) &&
+       fl_cb_get_stock()==choice.raw)return choice.uid;
+    if(!g_fl_ui.flags && v==5 && (g_fl_ui.active&3u) && (g_fl_ui.active&8u) &&
+       fl_valid(g_fl_ui.active) && g_fl_ui.movie==fl_cur_movie() &&
+       fl_index(g_fl_ui.current.selected)==(int)(g_fl_ui.active&3u) &&
+       fl_cb_get_stock()==5 && (fl_cb_locked() || fl_cb_fl_locked()))return g_fl_ui.current.selected;
     /* Capture locks editing only. Show the confirmed variant while recording. */
     if(g_fl_ui.flags && !(g_fl_ui.flags&~(FL_RECORDING|FL_BURST|FL_PRECAP|FL_DEVELOP)) &&
        (g_fl_ui.active&8u) && fl_valid(g_fl_ui.active) && g_fl_ui.movie==fl_cur_movie() &&
@@ -1450,11 +1515,11 @@ static int fl_try_publish_ui(void) {
         return 0;
     }
 
-    /* 1. Verify dictionary counts strictly match post-RT842 (1344 / 5163 / 5163) */
+    /* 1. Verify dictionary counts strictly match post-RT842 (1346 / 5168 / 5168) */
     FlStdMap *m_set = (FlStdMap *)(g_appfw_base + FL_RVA_DICT_SETTING);
     FlStdMap *m_opt = (FlStdMap *)(g_appfw_base + FL_RVA_DICT_OPT);
     FlStdMap *m_par = (FlStdMap *)(g_appfw_base + FL_RVA_DICT_PARENT);
-    if (m_set->count != 1344u || m_opt->count != 5163u || m_par->count != 5163u) { g_fl_ui_step = 5u; return 0; }
+    if (m_set->count != 1346u || m_opt->count != 5168u || m_par->count != 5168u) { g_fl_ui_step = 5u; return 0; }
 
     /* 2. Verify private keys 1481 / 5201 / 5202 / 5203 are free */
     if (fl_rb_find(m_set, FL_OWNER) || fl_rb_find(m_opt, FL_X2) ||
@@ -1465,15 +1530,16 @@ static int fl_try_publish_ui(void) {
         return 0;
     }
 
-    /* 3. Verify language in {0=EN, 1=JA, 25=ZH_CN} */
+    /* 3. Only the 34 verified ILCE-1 language settings */
     u32 lang = fl_cur_lang();
-    if (lang != 0u && lang != 1u && lang != 25u) { g_fl_ui_step = 7u; return 0; }
+    if (lang >= 34u) { g_fl_ui_step = 7u; return 0; }
 
     /* Delay native references until all local prerequisites pass. */
     /* 6. Wire bridge + FlUi + FlNative */
     FlLevels stock_fl;
     (void)fl_read_stock_fl_levels(&stock_fl);
     if (!fl_init(&g_fl_ui, &stock_fl, 1u)) { g_fl_ui_step = 61u; return 0; }
+    fl23_at_publish=g_fl_ui.current;changed=edit_ticket=edits=0;
 
     memset(&g_fl_bridge, 0, sizeof(g_fl_bridge));
     g_fl_bridge.ui                = &g_fl_ui;
@@ -1512,9 +1578,9 @@ static int fl_try_publish_ui(void) {
 
     /* 8. Publish complete 14-step reversible FlBindings (UXC + 4 OSD + dictionaries) */
     FlMount m = {
-        .settings = 1344u,
-        .options  = 5163u,
-        .parents  = 5163u,
+        .settings = 1346u,
+        .options  = 5168u,
+        .parents  = 5168u,
         .verified = 1u,
         .language = lang,
         .portrait = fl_cur_portrait(),
@@ -1591,6 +1657,8 @@ void ufl23_detach(void) {
 /* No UIPC at the power/USB boundary. Rejoin from the idle owner only. */
 void ufl23_pause_for_suspend(void) {
     __atomic_store_n(&g_fl_suspended,1u,__ATOMIC_RELEASE);
+    wake_clear(1);
+    if(choice.ticket){choice.ticket=0;++action.dropped;action.reason=10;}
     if(g_fl_ui_published){
         fl_forget_preview();
         fl_status(&g_fl_ui,FL_SLEEP);
@@ -1621,7 +1689,7 @@ static void fl_quarantine(void){
         fl_try_unpublish_ui();
     }
 }
-static int fl_rejoin(u32 flags){
+static int fl_rejoin(u32 flags,u32 dest){
     FlUi *ui=&g_fl_ui;
     if(!g_fl_ui_published){g_wake_pending=0;return FL_OK;}
     if(flags || uprecap_is_busy())return FL_BUSY;
@@ -1632,14 +1700,17 @@ static int fl_rejoin(u32 flags){
     int restore=(expected&8u)!=0;
     if(restore && (!fl_valid(expected) || fl_index(ui->current.selected)!=(int)(expected&3u)))
         return FL_UNKNOWN;
+    u32 old_raw=fl_cb_get_stock();
+    int adopt=fl_index(dest)>=0;
     fl_status(ui,0);
     int rc=FL_OK;
-    if(restore){
+    if(restore || adopt){
         u32 t=fl_begin(ui,FL_RESTORE);
         if(!t)rc=FL_REJECT;
         else if(fl_cb_get_stock()!=5 && (fl_cb_set_stock(5),fl_cb_get_stock()!=5))rc=FL_REJECT;
         else {
             u32 epoch=ui->epoch;
+            if(adopt)ui->draft.selected=dest;
             if(g_fresh){ui->active=0;ui->epoch=0;}
             rc=fl_commit(ui,t,fl_cur_movie(),1,&g_fl_ops);
             if(rc!=FL_OK && g_fresh){ui->active=expected;ui->epoch=epoch;}
@@ -1648,6 +1719,8 @@ static int fl_rejoin(u32 flags){
         ui->active=0;ui->epoch=0;
     }
     if(rc!=FL_OK){
+        if(adopt && rc!=FL_UNKNOWN && old_raw<16 && old_raw!=5 && fl_cb_get_stock()==5)
+            fl_cb_set_stock(old_raw);
         fl_cancel(ui);
         fl_status(ui,FL_SLEEP);
         fl_icon_state(&g_fl_view,5);
@@ -1660,6 +1733,53 @@ static int fl_rejoin(u32 flags){
     return FL_OK;
 }
 #include "restore.h"
+#include "choice.h"
+#include "persist.h"
+/* Fold one new family selection into the wake transaction, without first
+ * staging the old bank. The UI callback itself never restores CP. */
+static int resume_choice(u32 flags){
+    if(flags || uprecap_is_busy())return FL_BUSY;
+    if(!wake_registry())return FL_UNKNOWN;
+    u32 uid=~0u;
+    if(early.ticket){
+        if(!wake_matches())wake_clear(3);
+        else if(menu_locks() || fl_rd_prop_u32(FL_RVA_PROP_WAIT_FIRST) ||
+                fl_rd_prop_u32(FL_RVA_PROP_WAIT_MODE_TR) || fl_rd_prop_u32(FL_RVA_PROP_MODE_TR_STAT)){
+            if(!early.idle){early.since=elapsed_ms;early.idle=1;}
+            if((u32)(elapsed_ms-early.since)<500)return FL_BUSY;
+            wake_clear(4);
+        }else uid=early.uid;
+    }
+    int rc=fl_rejoin(flags,uid);
+    if(uid!=~0u){
+        if(rc==FL_BUSY && !g_fl_suspended && g_fl_ui.ready && g_fl_ui.flags==FL_SLEEP &&
+           g_fl_ui.epoch==early.epoch && early.mode==fl_cur_movie() && fl_cb_get_stock()==early.raw){
+            /* A temporarily busy drain did not publish a CP state. Re-arm
+               only the still-current request, bounded from first idle. */
+            if(!early.idle){early.idle=1;early.since=elapsed_ms;}
+            if((u32)(elapsed_ms-early.since)<500){
+                ++resume_log.wake_busy;
+                g_fl_ui.opened=FL_FN;g_fl_ui.draft=g_fl_ui.current;g_fl_ui.draft.selected=uid;
+                g_fl_native.picked=g_fl_ui.ticket;
+                __atomic_store_n(&early.ticket,g_fl_ui.ticket,__ATOMIC_RELEASE);
+                return FL_BUSY;
+            }
+        }
+        if(rc!=FL_OK){wake_clear(5);return rc;}
+        if(fl_index(uid)>=0){
+            ++g_fl_commits_ok;
+            __atomic_store_n(&g_fl_save_dirty,1u,__ATOMIC_RELEASE);
+        }else{
+            /* Absolute IN, VV2 etc., never interpreted as a dial delta. */
+            g_fl_last_scene=~0u;
+            if(!fl_set(uid)){wake_clear(6);return FL_OK;}
+            fl_dial_sync(&g_dial,fl_cb_get_stock());
+        }
+        ++resume_log.adopted;g_last_pick=fl_get();g_last_raw=fl_cb_get_stock();
+        wake_clear(0);
+    }
+    return rc;
+}
 static void fl_tick_choice(u32 scene,u32 flags,u64 now) {
     FlUi *ui=&g_fl_ui;
     if(!fl_is_standby_scene(scene) || flags || !ui->ready){
@@ -1699,6 +1819,11 @@ static void fl_tick_choice(u32 scene,u32 flags,u64 now) {
                 return;
             }
             rc=fl_input(ui->ticket,FL_ACCEPT,fl_cur_movie(),1);
+            if(rc==FL_OK && edit_ticket==ui->ticket)changed|=edits;
+            if(choice.ticket && choice.ticket==ui->ticket && rc!=FL_BUSY){
+                if(rc==FL_OK)++action.accepted;
+                clear_choice(rc==FL_OK?0:11);
+            }
             if(rc==FL_BUSY){
                 if(deferred_ticket!=ui->ticket)fl_fault(src,rc,raw,target);
                 deferred_ticket=ui->ticket;
@@ -1735,13 +1860,19 @@ static void fl_idle_save(u64 now,u32 flags,u32 scene){
     }
     if(evt.tries>=3 || now<save_due || now<save_floor || flags || !fl_is_standby_scene(scene) ||
        g_fl_ui.opened || !g_fl_ui.ready || uprecap_is_busy() || g_fl_suspended || g_wake_pending)return;
-    FlUi committed=g_fl_ui;
-    if(committed.opened || committed.generation!=generation)return;
+    if(g_fl_ui.generation!=generation || !idle_boundary() || menu_locks() ||
+       __atomic_load_n(&routing,__ATOMIC_ACQUIRE))return;
     evt.stage=9;evt.io_rc=0;++evt.writes;++evt.tries;
     readable_slots=0;save_drive=0;during_save=1;
-    int saved=fl_save(&committed,&g_fl_storage);
+    int ok=import_base(generation);
+    FlUi committed=g_fl_ui;
+    generation=evt.pending_gen=committed.generation;
+    int saved=ok && !committed.opened && !committed.flags && committed.ready &&
+        idle_boundary() && fl_is_standby_scene(fn_scene()) &&
+        fl_save(&committed,&g_fl_storage);
     during_save=0;
     if(saved){
+        resume_log.write_gen=committed.first+generation;
         evt.stage=0;armed=0;save_floor=0;
         __atomic_fetch_add(&g_fl_sd_saves,1u,__ATOMIC_RELAXED);
         __atomic_store_n(&g_fl_save_dirty,0u,__ATOMIC_RELEASE);
@@ -1770,6 +1901,11 @@ void ufl23_owner_tick(u64 now_ns, int nr_installed, int test_mode) {
         return;
     }
 
+    if(g_wake_pending && early.ticket && !__atomic_load_n(&routing,__ATOMIC_ACQUIRE) &&
+       (!wake_matches() || fl_compute_flags() || uprecap_is_busy() ||
+        (!fl_is_standby_scene(scene) && (!fn_page(scene) || early.idle)))){
+        wake_clear(3);fl_forget_preview();
+    }
     if(g_wake_pending && (!fl_is_standby_scene(scene) || uprecap_is_busy() ||
          (fl_compute_flags()&(FL_SLEEP|FL_RECORDING|FL_BURST|FL_PRECAP))))return;
     /* Bounded, idle-only CP Page 3 install retry (max 3 tries, >=2 s backoff, then fail-closed).
@@ -1802,7 +1938,9 @@ void ufl23_owner_tick(u64 now_ns, int nr_installed, int test_mode) {
     if(g_wake_pending){
         if(now_ns<g_restore_after)return;
         u32 wakeflags=fl_compute_flags();
-        int rc=fl_rejoin(wakeflags);
+        if(__atomic_exchange_n(&routing,1u,__ATOMIC_ACQUIRE))return;
+        int rc=resume_choice(wakeflags);
+        __atomic_store_n(&routing,0u,__ATOMIC_RELEASE);
         g_restore_rc=(u32)rc;
         if(rc!=FL_OK){
             if(rc!=FL_BUSY && (++g_restore_attempts>=3u || rc==FL_UNKNOWN))
@@ -1838,10 +1976,12 @@ void ufl23_owner_tick(u64 now_ns, int nr_installed, int test_mode) {
     }
 
     image_watch(now_ns);
+    if(__atomic_load_n(&routing,__ATOMIC_ACQUIRE))return;
     /* Update status gate (AUTO / PP / BURST / PRECAP / RECORDING / SLEEP) */
     u32 flags = fl_compute_flags();
     u32 current_mode=fl_cur_movie();
     if(health.mode!=current_mode){health.mode=current_mode;g_fl_diag_dirty=1;}
+    int held=prepare_choice(scene,flags,current_mode);
     if (flags != g_fl_ui.flags) {
         if(g_fl_ui.opened)fl_discard_preview();
         if ((flags & (FL_AUTO | FL_PP)) && (g_fl_ui.active & 8u)) {
@@ -1853,7 +1993,7 @@ void ufl23_owner_tick(u64 now_ns, int nr_installed, int test_mode) {
     }
 
     /* Never decide that a temporarily busy or unmounted card has been loaded. */
-    int consumed=replay_edge(scene,flags,now_ns);
+    int consumed=held || replay_edge(scene,flags,now_ns);
     if(!consumed && !flags && fl_is_standby_scene(scene) && !g_fl_ui.opened)
         consumed=card_restore(now_ns) || sync_mode(now_ns);
     if(!flags && !g_fl_ui.ready && fl_is_standby_scene(scene) && !uprecap_is_busy()){
@@ -1877,9 +2017,11 @@ void ufl23_owner_tick(u64 now_ns, int nr_installed, int test_mode) {
 const char *ufl23_short_fallback(u32 rid) {
     if (rid != 0x0200A754u && rid != 0x0200A7B9u) return 0;
     if (!__atomic_load_n(&g_fl_ui_published, __ATOMIC_ACQUIRE)) return 0;
-    /* English (0) and zh-CN (25) portrait short-name strings are empty in stock UXB */
+    /* Only Japanese has nonempty native portrait labels */
     u32 lang = fl_cur_lang();
-    if (!fl_cur_portrait() || (lang != 0u && lang != 25u)) return 0;
+    if (!fl_cur_portrait() || lang >= 34u || lang == 1u) return 0;
+    if (lang == 22u || lang == 23u)
+        return rid == 0x0200A754u ? "\xe2\x80\xaa" "FL2" "\xe2\x80\xac" : "\xe2\x80\xaa" "FL3" "\xe2\x80\xac";
     return fl_short(rid, "");
 }
 
@@ -1901,6 +2043,9 @@ void unified_test_fl23_configure(u64 appfw_base, u64 libobj_base,
                                  void *rb_ins_fn, void *rb_erase_fn,
                                  void *send9_cb, void *st_rd_cb, void *st_wr_cb) {
     memset(&g_fl_ui, 0, sizeof(g_fl_ui));
+    memset(&action,0,sizeof(action));
+    memset(&choice,0,sizeof(choice));
+    routing=0;
     memset(&g_fl_bindings, 0, sizeof(g_fl_bindings));
     memset(g_fl_rb_used, 0, sizeof(g_fl_rb_used));
     g_appfw_base   = (uintptr_t)appfw_base;
@@ -1927,6 +2072,7 @@ void unified_test_fl23_configure(u64 appfw_base, u64 libobj_base,
     g_borrowed=g_attempt_count=g_first_failure=g_first_bank=g_first_reason=g_first_nz=0;
     g_first_mask=g_cleanup_failed=g_seen_exact=g_seen_zero=g_seen_other=g_seen_io=0;
     retry.uid=0;deferred_ticket=0;mode_tries=0;mode_due=0;card_tries=0;card_due=0;shelved=0;
+    memset(&resume_log,0,sizeof(resume_log));memset(&early,0,sizeof(early));
     g_dial=(FlDial){0};g_wake_pending=0;g_fresh=0;g_fl_owned=0;g_reuse=0;
     g_fl_last_scene=~0u;g_fl_loaded_sd=0;g_fl_save_dirty=0;g_fl_sd_saves=0;
     g_fl_commits_ok    = 0u;
@@ -1993,3 +2139,5 @@ __attribute__((visibility("default")))
 u32 unified_test_fl23_status(void) {
     return ufl23_get_status_word();
 }
+
+#include "card.inc"

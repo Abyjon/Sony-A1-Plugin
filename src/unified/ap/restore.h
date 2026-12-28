@@ -95,6 +95,7 @@ static int card_restore(u64 now){
         return 0;
     }
     if(a->opened || a->epoch || a->generation)return 0;
+    u32 original_base=a->first;
     a->first=copy.first;
     health.card_uid=copy.draft.selected;
     if(copy.draft.selected==5){
@@ -106,6 +107,7 @@ static int card_restore(u64 now){
     if(rc==FL_OK){
         g_fl_loaded_sd=1;health.card_result=1;++g_fl_commits_ok;
     }else{
+        a->first=original_base;
         health.card_result=rc==FL_BUSY?4:rc==FL_UNKNOWN?6:5;
         if(rc==FL_UNKNOWN || card_tries>=3)g_fl_loaded_sd=1;
         if(rc!=FL_BUSY)fl_fault(6,rc,fl_cb_get_stock(),copy.draft.selected);

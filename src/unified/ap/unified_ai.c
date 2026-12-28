@@ -4044,7 +4044,11 @@ void uai_cycle_profile(int forward) {
 }
 u32  uai_get_rt_enabled(void)     { return g_rt_enabled; }
 u32  uai_get_face_prio_warn(void) { return (g_st.prop_face_prio != 0u && g_st.prop_face_prio != 0xFFFFFFFFu) ? 1u : 0u; }
-int  uai_needs_dma_bus(void)      { return (g_ai_booted && (g_ai_models_present || g_deferred_card_load || g_avail_class_mask != 0u)) ? 1 : 0; }
+int uai_r6_ready(void){
+        return g_cp_installed_mask==0x1ffu && g_cp_h10_installed && g_cp_h10_install_rc==0 &&
+            g_cp_ftdmf_hooks_mask==FTDMF_HOOK_MASK && g_cp_h10_l2_flipped;
+    }
+int  uai_needs_dma_bus(void)      { return g_cp_h10_installed || (g_ai_booted && (g_ai_models_present || g_deferred_card_load || g_avail_class_mask != 0u)) ? 1 : 0; }
 
 void uai_probe_card_now(void) {
     if(!g_test_mode){__atomic_store_n(&g_ai_reprobe_req,1,__ATOMIC_RELEASE);return;}

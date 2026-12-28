@@ -15,8 +15,8 @@ int fl_icon_state(FlView *v,U uid){
 }
 int fl_build_view(FlView *v,const FlMount *m,FlCallbacks cb){
     if(!v||!m||m->verified!=1||!cb.get||!cb.set||!cb.select||!m->parent||!m->rows||
-       m->settings!=1344||m->options!=5163||m->parents!=5163||
-       (m->language!=0&&m->language!=1&&m->language!=25)||m->portrait>1)return 0;
+       m->settings!=1346||m->options!=5168||m->parents!=5168||
+       m->language>=34u||m->portrait>1)return 0;
     const U *p=m->parent->words;
     uintptr_t b=m->base;
     if(p[0]!=0x200a2fd||p[8]!=198||p[20]!=17||p[25]!=0x633||

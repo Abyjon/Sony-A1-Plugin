@@ -13,6 +13,33 @@ static u64 card_due,mode_due;
 static u32 mode_tries,mode_key,card_tries,shelved;
 static u64 first_ns,save_due,save_floor;
 static u32 elapsed_ms,armed;
+/* RT907: counters are separate from the last hard fault and never change
+ * the representation of existing RT903 fields. */
+static struct {
+    u32 calls,held,resumed,dropped,accepted,uid,scene,locks,flags,ticket,reason;
+    u32 fade_sent,fade_ok,fade_fail,fade_request,fade_value;
+} action;
+static struct {
+    u32 ticket,uid,mode,epoch,raw,waiting,since,unbound,at_idle;
+} choice;
+static u32 routing;
+/* RT913. One cancellable Fn choice while the CP owner is still asleep. */
+static struct {
+    u32 ticket,uid,raw,mode,epoch,scene,idle,since;
+} early;
+static struct {
+    u32 queued,adopted,lost,reason,uid,scene,reg_ok,rebound,foreign;
+    u32 by_key,by_value,ordinary,last_key,late,base,imported,write_gen;
+    u32 alias_echo,wake_busy;
+} resume_log;
+static FlState fl23_at_publish;
+static u32 changed,edit_ticket,edits;
+static void note_edit(u32 t,u32 uid,u32 mask){
+    int k=fl_index(uid);
+    if(k<0 || g_fl_sd_saves)return;
+    if(t!=edit_ticket){edit_ticket=t;edits=0;}
+    edits|=mask<<(8*k);
+}
 static struct {
     u32 mask,binds,turns,refresh,lost,rejects;
     u32 error_src,error_rc,error_target,error_ms,fade_expected,fade_seen,request,rollback;

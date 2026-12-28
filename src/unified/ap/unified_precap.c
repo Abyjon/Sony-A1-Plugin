@@ -1878,6 +1878,7 @@ static void ensure_pc_stopped_unlocked(void) {
     if (need) send_ap_cp_capture(0);
 }
 
+#include "r30.h"
 static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_now) {
     /* V1.68: Unconditionally guarantee CP slot[8].active is cleared BEFORE switching CP to BYPASS! */
     ensure_pc_stopped_unlocked();
@@ -1937,6 +1938,7 @@ static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_n
     lock_rel();
     drain_free_q_unlocked();
     maybe_refill_capid_unlocked(1);
+    if(actual){active=1;quiet=0;}
     /* P0-1 & V1.61: Write full 21 KB CP status snapshot on normal round-end or ANY CP error,
      * but skip the heavy 21 KB DMA+file write during hot back-to-back seamless re-arm (skip_snapshot=1
      * && cp_errs==0) to cut ~15-30 ms turnaround latency; always release DMM/mmap immediately! */
@@ -1949,6 +1951,8 @@ static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_n
 }
 
 static void finalize_and_uninstall(u32 reason) {
+    if(actual && !ubus_dma_is_ready())(void)cp_dma_setup();
+    pause30();
     umenu_detach();
     ufl23_cp_uninstall_clean();
     uai_shutdown_all(reason);
@@ -2004,6 +2008,10 @@ static void finalize_and_uninstall(u32 reason) {
  * power-switch OFF NEVER touches PCIe/CP while upm.ko is shutting down CP. Identical to live-proven
  * M4 v5m: only tears down AP HUD .got.plt and sleeps in ST_SUSPENDED until wake! */
 static void enter_suspend_pause_unlocked(u32 pexit) {
+    /* Switch-off: no new CP I/O during power teardown. If CP is retained,
+       stop and revalidate after the existing wake settle and BYPASS acknowledgement. */
+    ready_count=active=quiet=0;
+    if(pexit==TERM_USB_REPLUG && (request||actual)) recheck30();
     umenu_detach();
     ufl23_pause_for_suspend();
     uai_pause_for_suspend(1);
@@ -2105,19 +2113,21 @@ static void runaway_pc_watchdog_unlocked(int s1, int s2, u64 t_now) {
     }
 }
 
+#include "trigger.inc"
 static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
     drain_free_q_unlocked();
     if (g_state == ST_DONE) return 1;
 
     /* Default half-press S1 + logical AF-ON trigger (supports custom-mapped AF-ON / Tracking+AF-ON / Eye AF / grip AF-ON) */
-    s1 = (s1 || read_af_on_logical()) ? 1 : 0;
+    int half=s1,af=read_af_on_logical(); int any_key=half||af;
+    s1=ext_gate(half,af);
 
     lock_acq();
     hud_drain_evts_locked();
     lock_rel();
 
     /* V1.68: Runaway PC(8) watchdog runs every tick on all non-recording states */
-    runaway_pc_watchdog_unlocked(s1, s2, t_now);
+    runaway_pc_watchdog_unlocked(any_key, s2, t_now);
 
     /* Phase B v1.5.1 Suspend-to-RAM survival state (ZERO AP hooks, ZERO HUD hook, ZERO DMM/mmap!).
      * On power-switch ON wake: waits for live-view standby to settle, probes CP (handles BOTH
@@ -2156,6 +2166,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                         if (cp_send_cmd(CP_CMD_BYPASS, PRECAP_MAX_K, g_round_epoch,
                                         PRECAP_CMD_FLAGS_PACK(CP_FLAG_DIAG_ENABLE | CP_FLAG_STRICT_GUARDS | CP_FLAG_TIME_WINDOW,
                                                               g_target_win_ms)) == 0) {
+                            if(actual)recheck30();
                             ok = 1;
                         } else {
                             log_err(208u, 0);
@@ -2164,6 +2175,9 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                         /* Case B: CP cold-reloaded from NOR during suspend -> cleanly reinstall! */
                         g_cp_installed = 0u;
                         g_cp_fault_latched = 0u;
+                        if((attached||actual) && same30(RMAP,0x11841f) && same30(RS,0xaf03b5f0) && same30(RD11,0x61faf5a9) && same30(RA16,0x8b04f85d)){
+                            attached=actual=attempted=consumed=bound14=ready_count=0;
+                        } else if(attached)fail30(45);
                         int irc = cp_engine_install(g_target_win_ms);
                         if (irc == 0) {
                             ok = 1;
@@ -2261,7 +2275,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
         }
 
         if (g_state == ST_WAIT_NEUTRAL) {
-            if (!s1 && !s2) {
+            if (!any_key && !s2) {
                 g_state = ST_IDLE;
                 g_s1_hold_active = 0u;
                 g_s1_rearm_fast = 0u;
@@ -2287,7 +2301,9 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                            !usb_now) ? 1 : 0;
             int sh_now = (rd_prop_u32(PROP_STILL_SHOOT_STAT_RVA) != 0u) ? 1 : 0;
             u32 cur_subj = rd_prop_u32(PROP_SUBJ_DET_RVA);
-            umenu_poll(s1, s2, c_key, lv_menu, sh_now, cur_subj, t_now, g_test_mode);
+            poll30(!!any_key | (!!s2<<1),rej,t_now);
+            umenu_poll(any_key, s2, c_key, lv_menu, sh_now, cur_subj, t_now, g_test_mode);
+            if(r30_block_pre()){g_s1_hold_active=0;g_s1_clean_ticks=0;return 0;}
         }
 
                 if (s1 && !s2) {
@@ -2384,7 +2400,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             /* V1.68: Re-verify state & live shutter keys right before firing PC(8) start!
              * Prevents leaking slot[8].active=1 if hook_ev2/hook_ev9 moved g_state out of ST_ROLLING
              * OR user released S1 / slammed S2 during the 1-5 ms CP_CMD_HOLD setup window! */
-            int live_s1 = g_test_mode ? s1 : ((read_key_idx(g_env.idx_s1) || read_af_on_logical()) ? 1 : 0);
+            int live_s1 = g_test_mode ? s1 : ext_gate(read_key_idx(g_env.idx_s1),read_af_on_logical());
             int live_s2 = g_test_mode ? s2 : read_key_idx(g_env.idx_s2);
             int can_fire = 0;
             int abort_cancel = 0;
@@ -2497,7 +2513,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             u32 rej_tmp = check_standby_guards(&usb_tmp, &pexit_tmp);
             if (cp_ring_cnt == 0u && rej_tmp == 0u && !usb_tmp && pexit_tmp == 0u &&
                 is_stock_capture_idle()) {
-                int live_s1 = g_test_mode ? s1 : ((read_key_idx(g_env.idx_s1) || read_af_on_logical()) ? 1 : 0);
+                int live_s1 = g_test_mode ? s1 : ext_gate(read_key_idx(g_env.idx_s1),read_af_on_logical());
                 int live_s2 = g_test_mode ? s2 : read_key_idx(g_env.idx_s2);
                 int ok_retry = 0;
                 lock_acq();
@@ -2881,7 +2897,7 @@ static void *monitor_thread_fn(void *arg) {
         }
     }
     for (;;) {
-        int s1 = (read_key_idx(g_env.idx_s1) || read_af_on_logical()) ? 1 : 0;
+        int s1 = read_key_idx(g_env.idx_s1);
         int s2 = read_key_idx(g_env.idx_s2);
         int ck = read_first_unassigned_c_key();
         if (step_monitor_once(s1, s2, ck, clock_ns(CLOCK_MONOTONIC))) break;

@@ -10,7 +10,8 @@
 - `firmware/` 目录提供已针对 ILCE-1 4.00 离线双模式验证及实机验证的预编译辅助模块，所有文件均在 `firmware/manifest.json` 中记录精确字节长度与 SHA-256 摘要，安装工具在上传前强制校验哈希。
 - 为避免分发索尼专有固件镜像，本仓库不包含索尼官方 `BODYDATA.DAT`、`cpapp-b.bin` 或任何完整闪存转储；如需自行从源码重新编译 Stage 1 刷写器，请使用您自己合法获取的索尼官方 ILCE-1 4.00 固件提取对应扇区（详见 [src/README.md](src/README.md)）。
 
-## 3. 第三方开源致谢
+## 3. 社区贡献者与第三方开源致谢
+- **[@bblabu123](https://github.com/bblabu123)**（GPL-3.0）：贡献 `V2.50` 中集成的 **R21 副厂镜头 AF-C 30 fps 高速连拍核心引擎**（`src/unified/cp_r21/`：`plan.c`、`r12.ld`、`r30.h`）。
 - **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)**（MIT License）：`tools/vendor/pmca/` 复用其固定提交版本的索尼 USB 服务通道协议实现。
 - **[PyUSB](https://github.com/pyusb/pyusb)**（BSD-3-Clause）与 **[libusb / libusb-package](https://libusb.info/)**（LGPL-2.1）：提供跨平台 USB 底层传输支持。
 - **[PyCryptodomex](https://www.pycryptodome.org/)**（BSD-2-Clause / Public Domain）：用于索尼 USB 服务认证加密握手。

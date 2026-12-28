@@ -40,8 +40,8 @@ class RepoIntegrityTests(unittest.TestCase):
         model_names = sorted(manifest["ai_models"].keys())
         self.assertEqual(len(model_names), 19)
 
-        full_zip = ROOT / "release" / "Sony-A1-Plugin-v2.10-full.zip"
-        only_zip = ROOT / "release" / "Sony-A1-Plugin-v2.10-plugin-only.zip"
+        full_zip = ROOT / "release" / "Sony-A1-Plugin-v2.50-full.zip"
+        only_zip = ROOT / "release" / "Sony-A1-Plugin-v2.50-plugin-only.zip"
         self.assertTrue(full_zip.is_file())
         self.assertTrue(only_zip.is_file())
 
@@ -53,14 +53,14 @@ class RepoIntegrityTests(unittest.TestCase):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
             for name in model_names:
                 self.assertEqual(zf.read(f"A1MODELS/{name}"), (ROOT / "card-files" / "A1MODELS" / name).read_bytes())
-            self.assertIn("V2.10", zf.read("使用说明.txt").decode("utf-8"))
+            self.assertIn("V2.50", zf.read("使用说明.txt").decode("utf-8"))
 
         with zipfile.ZipFile(only_zip) as zf:
             self.assertIsNone(zf.testzip())
             self.assertEqual(sorted(zf.namelist()), ["A1PLUGIN.SHA", "A1PLUGIN.SO", "使用说明.txt"])
             for name in ("A1PLUGIN.SO", "A1PLUGIN.SHA"):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
-            self.assertIn("V2.10", zf.read("使用说明.txt").decode("utf-8"))
+            self.assertIn("V2.50", zf.read("使用说明.txt").decode("utf-8"))
 
         sha_lines = (ROOT / "release" / "SHA256SUMS.txt").read_text(encoding="ascii").strip().splitlines()
         expected_lines = [

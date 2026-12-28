@@ -22,8 +22,8 @@ typedef struct {
 } A1NativeMenuOps;
 
 enum {
-    NR_ROWS        = 6,
-    NR_CHOICES     = 23,
+    NR_ROWS        = 8,
+    NR_CHOICES     = 28,
     NR_FIRST_ITEM  = 1436,
     NR_FIRST_OPT   = 5140,
     NR_GROUP_ID    = 63,
@@ -35,8 +35,8 @@ enum {
     NR_RID_BASE    = 0x02FFFF10u,
     NR_RID_GROUP   = NR_RID_BASE,
     NR_RID_TITLE0  = NR_RID_BASE + 1u,
-    NR_RID_OPT0    = NR_RID_BASE + 7u,
-    NR_RID_END     = NR_RID_BASE + 30u,
+    NR_RID_OPT0    = NR_RID_BASE + 9u,
+    NR_RID_END     = NR_RID_BASE + 37u,
 
     /* ILCE-1 4.00 appFw.so ELF RVAs (SHA-256 3363623b...). */
     NR_RVA_PLT_LO          = 0x01360fe0u,
@@ -122,63 +122,128 @@ typedef struct { uint32_t option, owner; } NrParent;
 typedef struct { uint32_t u[48]; } NrRow;
 typedef struct { uint32_t u[44]; } NrOption;
 
-static const uint32_t g_nr_row_sizes[NR_ROWS] = { 6, 2, 9, 2, 2, 2 };
-static const uint32_t g_nr_row_base[NR_ROWS + 1] = { 0, 6, 8, 17, 19, 21, 23 };
+static const uint32_t g_nr_row_sizes[NR_ROWS] = { 6, 2, 9, 2, 2, 2, 3, 2 };
+static const uint32_t g_nr_row_base[NR_ROWS + 1] = { 0, 6, 8, 17, 19, 21, 23, 26, 28 };
 
-static const char *const g_nr_str_zh[30] = {
-    "\xe6\x89\xa9\xe5\xb1\x95\xe8\xae\xbe\xe7\xbd\xae", /* 扩展设置 */
-    "\xe9\xa2\x84\xe6\x8b\x8d\xe6\x97\xb6\xe9\x95\xbf", /* 预拍时长 */
-    "\xe4\xb8\xbb\xe4\xbd\x93\xe8\xaf\x86\xe5\x88\xab", /* 主体识别 */
-    "\xe8\xaf\x86\xe5\x88\xab\xe5\xaf\xb9\xe8\xb1\xa1", /* 识别对象 */
-    "\xe8\xaf\x86\xe5\x88\xab\xe9\x80\x9f\xe5\xba\xa6", /* 识别速度 */
-    "\xe8\xbf\xbd\xe8\xb8\xaa\xe7\x9f\xab\xe6\xad\xa3", /* 追踪矫正 */
-    "\xe5\x85\xa8\xe6\x97\xb6 DMF",                     /* 全时 DMF */
-    "\xe5\x85\xb3\xe9\x97\xad",                         /* 关闭 */
-    "0.1\xe7\xa7\x92",                                  /* 0.1秒 */
-    "0.3\xe7\xa7\x92",                                  /* 0.3秒 */
-    "0.5\xe7\xa7\x92",                                  /* 0.5秒 */
-    "0.7\xe7\xa7\x92",                                  /* 0.7秒 */
-    "1.0\xe7\xa7\x92",                                  /* 1.0秒 */
-    "\xe5\x85\xb3",                                     /* 关 */
-    "\xe5\xbc\x80",                                     /* 开 */
-    "\xe8\x87\xaa\xe5\x8a\xa8",                         /* 自动 */
-    "\xe9\x9a\x8f\xe7\x9b\xb8\xe6\x9c\xba",             /* 随相机 */
-    "\xe9\xb8\x9f\xe7\xb1\xbb",                         /* 鸟类 */
-    "\xe4\xba\xba",                                     /* 人 */
-    "\xe5\x8a\xa8\xe7\x89\xa9",                         /* 动物 */
-    "\xe6\x98\x86\xe8\x99\xab",                         /* 昆虫 */
-    "\xe9\xa3\x9e\xe6\x9c\xba",                         /* 飞机 */
-    "\xe6\xb1\xbd\xe8\xbd\xa6",                         /* 汽车 */
-    "\xe7\x81\xab\xe8\xbd\xa6",                         /* 火车 */
-    "\xe6\xa0\x87\xe5\x87\x86",                         /* 标准 */
-    "\xe9\xab\x98\xe7\xb2\xbe\xe5\xba\xa6",             /* 高精度 */
-    "\xe5\x8e\x9f\xe5\x8e\x82\xe8\xb7\x9f\xe8\xb8\xaa", /* 原厂跟踪 */
-    "\xe5\xae\x9e\xe9\xaa\x8c\xe8\xb7\x9f\xe8\xb8\xaa", /* 实验跟踪 */
-    "\xe5\x85\xb3",                                     /* 关 */
-    "\xe5\xbc\x80",                                     /* 开 */
+static const char *const g_nr_str_zh[] = {
+    "\xe6\x89\xa9\xe5\xb1\x95\xe8\xae\xbe\xe7\xbd\xae",
+    "\xe9\xa2\x84\xe6\x8b\x8d\xe6\x97\xb6\xe9\x95\xbf",
+    "\xe4\xb8\xbb\xe4\xbd\x93\xe8\xaf\x86\xe5\x88\xab",
+    "\xe8\xaf\x86\xe5\x88\xab\xe5\xaf\xb9\xe8\xb1\xa1",
+    "\xe8\xaf\x86\xe5\x88\xab\xe9\x80\x9f\xe5\xba\xa6",
+    "\xe8\xbf\xbd\xe8\xb8\xaa\xe7\x9f\xab\xe6\xad\xa3",
+    "\xe5\x85\xa8\xe6\x97\xb6 DMF",
+    "预拍起始触发",
+    "副厂30fps",
+    "\xe5\x85\xb3\xe9\x97\xad",
+    "0.1\xe7\xa7\x92",
+    "0.3\xe7\xa7\x92",
+    "0.5\xe7\xa7\x92",
+    "0.7\xe7\xa7\x92",
+    "1.0\xe7\xa7\x92",
+    "\xe5\x85\xb3",
+    "\xe5\xbc\x80",
+    "\xe8\x87\xaa\xe5\x8a\xa8",
+    "\xe9\x9a\x8f\xe7\x9b\xb8\xe6\x9c\xba",
+    "\xe9\xb8\x9f\xe7\xb1\xbb",
+    "\xe4\xba\xba",
+    "\xe5\x8a\xa8\xe7\x89\xa9",
+    "\xe6\x98\x86\xe8\x99\xab",
+    "\xe9\xa3\x9e\xe6\x9c\xba",
+    "\xe6\xb1\xbd\xe8\xbd\xa6",
+    "\xe7\x81\xab\xe8\xbd\xa6",
+    "\xe6\xa0\x87\xe5\x87\x86",
+    "\xe9\xab\x98\xe7\xb2\xbe\xe5\xba\xa6",
+    "\xe5\x8e\x9f\xe5\x8e\x82\xe8\xb7\x9f\xe8\xb8\xaa",
+    "\xe5\xae\x9e\xe9\xaa\x8c\xe8\xb7\x9f\xe8\xb8\xaa",
+    "\xe5\x85\xb3",
+    "\xe5\xbc\x80",
+    "半按快门",
+    "AF操作指定按钮",
+    "均有效",
+    "关",
+    "开",
 };
 
-static const char *const g_nr_str_en[30] = {
+static const char *const g_nr_str_en[] = {
     "Extension",
-    "Pre-Capture", "Subject AI", "Subject", "AI Speed", "RT Assist", "Full-Time DMF",
-    "Off", "0.1s", "0.3s", "0.5s", "0.7s", "1.0s",
-    "Off", "On",
-    "Auto", "Camera", "Bird", "Human", "Animal", "Insect", "Plane", "Car", "Train",
-    "Normal", "Hi-Res",
-    "Native", "Experimental",
-    "Off", "On",
+    "Pre-Capture",
+    "Subject AI",
+    "Subject",
+    "AI Speed",
+    "RT Assist",
+    "Full-Time DMF",
+    "Pre-Cap Trigger",
+    "3rd-party 30fps",
+    "Off",
+    "0.1s",
+    "0.3s",
+    "0.5s",
+    "0.7s",
+    "1.0s",
+    "Off",
+    "On",
+    "Auto",
+    "Camera",
+    "Bird",
+    "Human",
+    "Animal",
+    "Insect",
+    "Plane",
+    "Car",
+    "Train",
+    "Normal",
+    "Hi-Res",
+    "Native",
+    "Experimental",
+    "Off",
+    "On",
+    "Half-press",
+    "AF-On Button",
+    "Both",
+    "Off",
+    "On",
 };
 
 /* UTF-8, in exactly the same private RID order as the other two tables. */
 static const char *const g_nr_str_ja[] = {
     "拡張設定",
-    "プリ撮影時間", "被写体認識", "認識対象", "認識速度", "追尾補正", "フルタイムDMF",
-    "切", "0.1秒", "0.3秒", "0.5秒", "0.7秒", "1.0秒",
-    "切", "入",
-    "オート", "カメラ設定", "鳥", "人物", "動物", "昆虫", "飛行機", "車", "列車",
-    "標準", "高精度",
-    "通常", "テスト版",
-    "切", "入",
+    "プリ撮影時間",
+    "被写体認識",
+    "認識対象",
+    "認識速度",
+    "追尾補正",
+    "フルタイムDMF",
+    "プリ撮影開始",
+    "他社レンズ30fps",
+    "切",
+    "0.1秒",
+    "0.3秒",
+    "0.5秒",
+    "0.7秒",
+    "1.0秒",
+    "切",
+    "入",
+    "オート",
+    "カメラ設定",
+    "鳥",
+    "人物",
+    "動物",
+    "昆虫",
+    "飛行機",
+    "車",
+    "列車",
+    "標準",
+    "高精度",
+    "通常",
+    "テスト版",
+    "切",
+    "入",
+    "シャッター半押し",
+    "AFオンボタン",
+    "両方有効",
+    "切",
+    "入",
 };
 _Static_assert(sizeof(g_nr_str_ja) / sizeof(g_nr_str_ja[0]) == NR_RID_END-NR_RID_BASE,
                "Japanese table must cover every private RID");
@@ -394,12 +459,14 @@ static uint32_t nr_opt_en(uint32_t r, uint32_t idx) {
     static uint32_t nr_set_##N(uint32_t v) { return nr_set_cb(N, v); } \
     static uint32_t nr_sel_##N(uint32_t id) { return nr_apply_cb(N, id); }
 NR_ROW_CB(0) NR_ROW_CB(1) NR_ROW_CB(2) NR_ROW_CB(3) NR_ROW_CB(4) NR_ROW_CB(5)
+NR_ROW_CB(6)
+NR_ROW_CB(7)
 #undef NR_ROW_CB
 
-static const nr_get_fn g_nr_en_fns[NR_ROWS]  = { nr_en_0,  nr_en_1,  nr_en_2,  nr_en_3,  nr_en_4,  nr_en_5 };
-static const nr_get_fn g_nr_get_fns[NR_ROWS] = { nr_get_0, nr_get_1, nr_get_2, nr_get_3, nr_get_4, nr_get_5 };
-static const nr_set_fn g_nr_set_fns[NR_ROWS] = { nr_set_0, nr_set_1, nr_set_2, nr_set_3, nr_set_4, nr_set_5 };
-static const nr_set_fn g_nr_sel_fns[NR_ROWS] = { nr_sel_0, nr_sel_1, nr_sel_2, nr_sel_3, nr_sel_4, nr_sel_5 };
+static const nr_get_fn g_nr_en_fns[NR_ROWS]  = { nr_en_0,  nr_en_1,  nr_en_2,  nr_en_3,  nr_en_4,  nr_en_5, nr_en_6, nr_en_7 };
+static const nr_get_fn g_nr_get_fns[NR_ROWS] = { nr_get_0, nr_get_1, nr_get_2, nr_get_3, nr_get_4, nr_get_5, nr_get_6, nr_get_7 };
+static const nr_set_fn g_nr_set_fns[NR_ROWS] = { nr_set_0, nr_set_1, nr_set_2, nr_set_3, nr_set_4, nr_set_5, nr_set_6, nr_set_7 };
+static const nr_set_fn g_nr_sel_fns[NR_ROWS] = { nr_sel_0, nr_sel_1, nr_sel_2, nr_sel_3, nr_sel_4, nr_sel_5, nr_sel_6, nr_sel_7 };
 
 #define NR_OPT_CB(K, R, J) static uint32_t nr_oen_##K(void) { return nr_opt_en(R, J); }
 NR_OPT_CB(0,0,0)  NR_OPT_CB(1,0,1)  NR_OPT_CB(2,0,2)  NR_OPT_CB(3,0,3)  NR_OPT_CB(4,0,4)  NR_OPT_CB(5,0,5)
@@ -409,6 +476,11 @@ NR_OPT_CB(14,2,6) NR_OPT_CB(15,2,7) NR_OPT_CB(16,2,8)
 NR_OPT_CB(17,3,0) NR_OPT_CB(18,3,1)
 NR_OPT_CB(19,4,0) NR_OPT_CB(20,4,1)
 NR_OPT_CB(21,5,0) NR_OPT_CB(22,5,1)
+NR_OPT_CB(23,6,0)
+NR_OPT_CB(24,6,1)
+NR_OPT_CB(25,6,2)
+NR_OPT_CB(26,7,0)
+NR_OPT_CB(27,7,1)
 #undef NR_OPT_CB
 
 static const nr_get_fn g_nr_opt_en_fns[NR_CHOICES] = {
@@ -418,7 +490,7 @@ static const nr_get_fn g_nr_opt_en_fns[NR_CHOICES] = {
     nr_oen_14, nr_oen_15, nr_oen_16,
     nr_oen_17, nr_oen_18,
     nr_oen_19, nr_oen_20,
-    nr_oen_21, nr_oen_22,
+    nr_oen_21, nr_oen_22, nr_oen_23, nr_oen_24, nr_oen_25, nr_oen_26, nr_oen_27,
 };
 
 /* Patch a single 8-byte GOT data pointer in appFw.so's non-executable RW/RELRO segment.
@@ -554,7 +626,8 @@ static int a1_native_menu_try_install_bases(uintptr_t appfw_base, uintptr_t libo
     nr_wr32(grp + 8u, NR_ROWS);
     for (uint32_t i = 0; i < NR_ROWS; i++) {
         uint8_t *item = grp + 16u + i * 24u;
-        nr_wr32(item + 0u, NR_FIRST_ITEM + i);
+        static const u8 order[NR_ROWS]={0,6,1,2,3,4,5,7};
+        nr_wr32(item + 0u, NR_FIRST_ITEM + order[i]);
         memcpy(item + 8u, stock_tree + NR_EXTRA_OFF - 568u + 24u, 8u);
     }
 

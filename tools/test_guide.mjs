@@ -23,7 +23,7 @@ for (const value of ['other', '']) {
   assert.equal(nodes.card.hidden, true);
 }
 
-// 2. Native Extension menu QEMU PNGs & V2.10 Pre-Capture C-key / duration toggle
+// 2. Native Extension menu QEMU PNGs & V2.50 Pre-Capture C-key / duration toggle
 for (const img of ['menu-group-zh.png', 'menu-extension-zh.png', 'menu-duration-zh.png', 'menu-subject-zh.png', 'menu-extension-en.png']) {
   assert.ok(existsSync(new URL('../images/' + img, import.meta.url)));
 }
@@ -52,7 +52,7 @@ const badSets = [
   [so],
   [so, sha, new File([], 'A1PLUGIN.OFF')],
   [so, sha, new File([], 'PRECAP.OFF')],
-  [new File([new Uint8Array(999032)], so.name), sha],
+  [new File([new Uint8Array(1037144)], so.name), sha],
   [so, new File([new Uint8Array(65)], sha.name)],
   [so, new File([], sha.name)],
 ];
@@ -60,4 +60,4 @@ for (const bad of badSets) {
   assert.doesNotMatch(await context.inspect(bad), /^通过/);
 }
 
-console.log('PASS: stock-4.00 state routing, V2.10 menu/C-key preview, Web Crypto valid + 7 negative cases');
+console.log('PASS: stock-4.00 state routing, V2.50 menu/C-key preview, Web Crypto valid + 7 negative cases');
