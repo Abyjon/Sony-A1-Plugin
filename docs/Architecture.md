@@ -1,6 +1,6 @@
 # 技术架构与安全设计说明
 
-[返回首页](../README.md) · [完整安装教程](Install-Guide.md) · [源码说明](../src/README.md)
+[返回首页](../README.md) · [English](en/Architecture.md) · [完整安装教程](Install-Guide.md) · [源码说明](../src/README.md)
 
 本项目采用 **三层解耦架构**，把永久性闪存改动压到理论极限，把所有业务逻辑（预拍摄状态机、HUD 绘制、视频眼部 AF、未来扩展）全部留在 **纯内存（RAM）+ 存储卡** 层。
 

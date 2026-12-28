@@ -1,6 +1,6 @@
 # 完整安装教程（从原厂 ILCE-1 4.00 开始）
 
-[返回首页](../README.md) · [拍摄使用教程](Usage-Guide.md) · [停用与还原纯原厂](Uninstall-Guide.md) · [常见问题与排错](Troubleshooting.md)
+[返回首页](../README.md) · [English](en/Install-Guide.md) · [拍摄使用教程](Usage-Guide.md) · [停用与还原纯原厂](Uninstall-Guide.md) · [常见问题与排错](Troubleshooting.md)
 
 本教程假设你的相机当前处于 **全新原厂状态（Sony ILCE-1 一代，官方固件 4.00）**，带你一步步完成从环境配置到首次拍出预拍照片的全过程。
 

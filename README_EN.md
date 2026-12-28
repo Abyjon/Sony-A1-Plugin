@@ -1,6 +1,6 @@
 # Sony α1 (ILCE-1) Plugin · V2.50
 
-[中文文档](README.md) · [Install Guide (CN)](docs/Install-Guide.md) · [Usage Guide (CN)](docs/Usage-Guide.md) · [Uninstall Guide (CN)](docs/Uninstall-Guide.md) · [Architecture (CN)](docs/Architecture.md) · [☕ Support (Ko-fi)](#support)
+[中文文档](README.md) · [Install Guide](docs/en/Install-Guide.md) · [Usage Guide](docs/en/Usage-Guide.md) · [Uninstall & Restore](docs/en/Uninstall-Guide.md) · [Troubleshooting](docs/en/Troubleshooting.md) · [Architecture](docs/en/Architecture.md) · [☕ Support (Ko-fi)](#support)
 
 An all-in-one RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1, official firmware 4.00)**, bringing 3rd-party lens AF-C 30 fps unlock, native FL2 / FL3 Creative Looks, 30 fps all-format Pre-Capture, on-camera AI Subject Recognition, AF-S / AF-C Full-Time DMF, Movie Animal/Bird Eye AF, and a native `MENU → Setup → Extension` menu — with card auto-loading, Suspend-to-RAM survival, normal USB transfer, and 100% reversible stock 4.00 restore.
 
@@ -156,7 +156,7 @@ Act as my step-by-step guided installer and strictly follow these safety rules:
 4. **Fail-Closed Diagnostics**: If any command fails, reports an unexpected verdict, or the camera access LED stays solid ON, STOP immediately, preserve the logs in `sessions/`, and diagnose instead of retrying blindly.
 
 ### Step-by-Step Workflow (pause after each stage for my confirmation)
-1. **Stage 0 — Setup & Offline Check**: Clone/open `Sony-A1-Plugin`, read `README_EN.md` and `docs/Install-Guide.md`, run `python -B tools/verify.py manifest` (confirm 34/34 PASS: 15 artifacts + 19 AI models), and install `requirements.txt` (or use `A1-Tool.bat` on Windows).
+1. **Stage 0 — Setup & Offline Check**: Clone/open `Sony-A1-Plugin`, read `README_EN.md` and `docs/en/Install-Guide.md`, run `python -B tools/verify.py manifest` (confirm 34/34 PASS: 15 artifacts + 19 AI models), and install `requirements.txt` (or use `A1-Tool.bat` on Windows).
 2. **Stage 1 — USB Driver & Read-Only Status**: Guide me through running `python -B tools/a1_manager.py status` and Zadig WinUSB setup if on Windows until `status` reports `Sony ILCE-1 (Gen-1) Official Firmware 4.00` and `STOCK` for Stage 1 and Card Auto-Loader.
 3. **Stage 2 (Optional, Recommended) — Read-Only 18 MiB NOR Backup**: Offer `backup-nor` → wait ~35s → cold boot → `fetch-nor-backup`.
 4. **Stage 3 — Stage 1 CP Base (3 OSPI NOR Sectors)**: Confirm single card / empty slots, run `install-stage1` after confirmation, wait for LED BLINK → OFF + 3s, cold boot, then `verify-stage1` until `PASS`.

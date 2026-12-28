@@ -1,6 +1,6 @@
 # 常见问题与排错指南（FAQ & Troubleshooting）
 
-[返回首页](../README.md) · [完整安装教程](Install-Guide.md) · [拍摄使用教程](Usage-Guide.md) · [停用与还原纯原厂](Uninstall-Guide.md)
+[返回首页](../README.md) · [English](en/Troubleshooting.md) · [完整安装教程](Install-Guide.md) · [拍摄使用教程](Usage-Guide.md) · [停用与还原纯原厂](Uninstall-Guide.md)
 
 ---
 

@@ -1,6 +1,6 @@
 # 拍摄使用教程（V2.50 整合版：副厂30fps · 创意外观 FL2/FL3 · 原生菜单 · 预拍摄 · AI 识别 · 全时 DMF · 视频眼部 AF）
 
-[返回首页](../README.md) · [完整安装教程](Install-Guide.md) · [停用与还原纯原厂](Uninstall-Guide.md) · [常见问题与排错](Troubleshooting.md)
+[返回首页](../README.md) · [English](en/Usage-Guide.md) · [完整安装教程](Install-Guide.md) · [停用与还原纯原厂](Uninstall-Guide.md) · [常见问题与排错](Troubleshooting.md)
 
 完成安装并插卡拔电池冷启后，你可以直接在索尼机身原生菜单中一站式调节全部功能。
 

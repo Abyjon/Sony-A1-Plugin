@@ -1,6 +1,6 @@
 # 停用与 100% 还原纯原厂指南
 
-[返回首页](../README.md) · [完整安装教程](Install-Guide.md) · [拍摄使用教程](Usage-Guide.md) · [常见问题与排错](Troubleshooting.md)
+[返回首页](../README.md) · [English](en/Uninstall-Guide.md) · [完整安装教程](Install-Guide.md) · [拍摄使用教程](Usage-Guide.md) · [常见问题与排错](Troubleshooting.md)
 
 本项目设计了**三级渐进退路**，你可以按需选择临时关闭、停用卡包，或一键彻底清除所有机身改动、恢复到 **100% 逐字节纯原厂 Sony ILCE-1 4.00**。
 
