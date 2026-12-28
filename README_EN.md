@@ -1,6 +1,6 @@
 # Sony α1 (ILCE-1) · V2.10 All-in-One Plugin (FL2/FL3 Looks · Pre-Capture · Faster AI AF · Full-Time DMF · Movie Eye AF)
 
-[中文文档](README.md) · [Install Guide (CN)](docs/Install-Guide.md) · [Usage Guide (CN)](docs/Usage-Guide.md) · [Uninstall Guide (CN)](docs/Uninstall-Guide.md) · [Architecture (CN)](docs/Architecture.md) · [☕ Support](#support)
+[中文文档](README.md) · [Install Guide (CN)](docs/Install-Guide.md) · [Usage Guide (CN)](docs/Usage-Guide.md) · [Uninstall Guide (CN)](docs/Uninstall-Guide.md) · [Architecture (CN)](docs/Architecture.md) · [☕ Support (Ko-fi)](#support)
 
 An all-in-one RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1) running official firmware 4.00**, bringing **native FL2 / FL3 Creative Looks (Photo & Movie with landscape/portrait icons)**, **native 30 fps all-format Pre-Capture (Half-Press + logical `AF-ON`, Shutter AWB Lock fix)**, **~1.6× faster lossless on-camera AI Subject Recognition (with Portrait/Rotation support & Experimental RT Assist)**, **AF-S / AF-C Full-Time DMF (with anti-bump deadzone)**, **Movie Animal/Bird Eye AF**, and a **multi-language native `MENU → Setup → Extension` UI** — all with **card auto-loading**, **Suspend-to-RAM survival**, **normal USB photo transfer**, and **100% reversible stock 4.00 restore**.
 
@@ -166,11 +166,18 @@ Start with Stage 0 now.
 
 ## ☕ Support This Project
 
-If this project brought new life to your original Sony α1, you are welcome to buy the author a coffee via Alipay to support ongoing research and maintenance:
+If this project brought new life to your original Sony α1, you are welcome to tip the author a coffee to support ongoing research and maintenance:
 
-<img src="images/sponsor-alipay.png" alt="Alipay Sponsor QR" width="220" />
+- **International (PayPal / Card via Ko-fi)**:
 
-*Scan with Alipay. All features of this project remain **100% free and open source under GNU GPL v3.0**; donations are completely voluntary and do not constitute commercial firmware sales, custom feature commitments, or warranty/support obligations.*
+  [![Support on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Abyjon)  
+  Direct link: https://ko-fi.com/Abyjon
+
+- **Alipay (支付宝)**:
+
+  <img src="images/sponsor-alipay.png" alt="Alipay Sponsor QR" width="220" />
+
+*All features of this project remain **100% free and open source under GNU GPL v3.0**; tips are completely voluntary and do not constitute commercial firmware sales, custom feature commitments, or warranty/support obligations.*
 
 ---
 

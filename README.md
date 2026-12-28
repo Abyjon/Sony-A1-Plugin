@@ -217,9 +217,12 @@ Sony-A1-Plugin/
 
 如果这个项目帮你的第一代 α1 焕发了新生，欢迎自愿请作者喝杯咖啡，支持后续算法优化与新功能研究：
 
+- **海外用户（PayPal / 国际信用卡）**：[![Support on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Abyjon) → [ko-fi.com/Abyjon](https://ko-fi.com/Abyjon)
+- **国内用户（支付宝「扫一扫」）**：
+
 <img src="images/sponsor-alipay.png" alt="支付宝打赏码" width="220" />
 
-*打开支付宝「扫一扫」即可。本项目全部功能基于 GNU GPL v3.0 **永久免费开源**，打赏完全自愿，仅作为对开源研究与持续维护的鼓励，不构成任何商业固件销售、定制承诺或售后保证。*
+*本项目全部功能基于 GNU GPL v3.0 **永久免费开源**，打赏完全自愿，仅作为对开源研究与持续维护的鼓励，不构成任何商业固件销售、定制承诺或售后保证。*
 
 ---
 
