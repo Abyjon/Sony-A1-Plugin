@@ -1,8 +1,8 @@
-# Sony α1 (ILCE-1) · V2.50 All-in-One Plugin (3rd-Party 30fps · FL2/FL3 Looks · Pre-Capture · Faster AI AF · Full-Time DMF)
+# Sony α1 (ILCE-1) Plugin · V2.50
 
 [中文文档](README.md) · [Install Guide (CN)](docs/Install-Guide.md) · [Usage Guide (CN)](docs/Usage-Guide.md) · [Uninstall Guide (CN)](docs/Uninstall-Guide.md) · [Architecture (CN)](docs/Architecture.md) · [☕ Support (Ko-fi)](#support)
 
-An all-in-one RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1) running official firmware 4.00**, bringing **3rd-party lens AF-C 30 fps unlock (R21, core engine contributed by [@bblabu123](https://github.com/bblabu123))**, **native FL2 / FL3 Creative Looks (Photo & Movie across all 34 camera languages with landscape/portrait icons)**, **native 30 fps all-format Pre-Capture (3-way trigger mode + 34-language HUD banner + Shutter AWB Lock fix)**, **~1.6× faster lossless on-camera AI Subject Recognition**, **AF-S / AF-C Full-Time DMF**, **Movie Animal/Bird Eye AF**, and an **8-row auto-persisted native `MENU → Setup → Extension` UI** — all with **card auto-loading**, **Suspend-to-RAM survival**, **normal USB photo transfer**, and **100% reversible stock 4.00 restore**.
+An all-in-one RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1, official firmware 4.00)**, bringing 3rd-party lens AF-C 30 fps unlock, native FL2 / FL3 Creative Looks, 30 fps all-format Pre-Capture, on-camera AI Subject Recognition, AF-S / AF-C Full-Time DMF, Movie Animal/Bird Eye AF, and a native `MENU → Setup → Extension` menu — with card auto-loading, Suspend-to-RAM survival, normal USB transfer, and 100% reversible stock 4.00 restore.
 
 > **⚠️ Compatibility & Disclaimer**
 > - **Strictly for Sony ILCE-1 (Gen-1) Official Firmware 4.00 ONLY.** Not compatible with α1 II (ILCE-1M2), other Sony models, or other firmware versions. Every USB tool verifies the camera's exact `DeviceInfo.xml` SHA-256 before performing any operation and aborts on mismatch.
@@ -11,20 +11,21 @@ An all-in-one RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 
 
 ---
 
-## ✨ Key Features in V2.50
+## ✨ Key Features
 
-### 1. 3rd-Party Lens AF-C 30 fps Unlock (R21 · New in V2.50, Credit: [@bblabu123](https://github.com/bblabu123))
-Integrates the **R21** 3rd-party burst engine contributed by [@bblabu123](https://github.com/bblabu123) (relocated to `CP Page 4 @ 0x00118000` + control block `0x00119000` for zero overlap with `FL2/FL3` `Page 3`):
+### 1. 3rd-Party Lens AF-C 30 fps Unlock
+New in V2.50, integrating the **R21** 3rd-party burst engine contributed by [@bblabu123](https://github.com/bblabu123) (relocated to `CP Page 4 @ 0x00118000` + control block `0x00119000` for zero overlap with `FL2/FL3`):
 - **Lifts the 15/20 fps scheduling cap without spoofing lens protocol**: Preserves native 3rd-party sync protocol and downstream hardware timing deadlines; active under **Compressed RAW + Electronic Shutter + `Hi+` + `AF-C`**.
 - **Dedicated manual toggle (`3rd-party 30fps`, default `On`)**: Switching it `Off` immediately stops requests and blocks automatic re-activation across lens swaps, focus mode changes, and sleep/wake cycles. *(Actual fps and AF tracking still depend on the specific lens hardware and camera timing.)*
 
-### 2. Native `FL2` / `FL3` Creative Looks (Photo & Movie · All 34 Languages)
+### 2. Native `FL2` / `FL3` Creative Looks
 Integrates directly into Sony's native **`MENU → Exposure/Color → Color/Tone → Creative Look`**, **`Fn` quick menu**, and **standby dials** (`VV2 ↔ FL ↔ FL2 ↔ FL3 ↔ IN`, preserving all 10 stock looks and 6 custom slots):
-- **All 34 camera languages & dual landscape/portrait icons**: Opens all 34 ILCE-1 4.00 system languages with portrait short-name fallbacks and dual Bank 2 icon views.
-- **Hardened wake & Fn persistence**: Fixes post-wake `Fn` fallback to plain `FL`, single fade readback retry, and save-before-card-read failures; persists to `A1FL23A.CFG` / `A1FL23B.CFG` on the card root.
+- **Photo & Movie support**: Full 8-parameter independent tuning, proper RAW/JPEG Creative Look EXIF (`FL2 / 22`, `FL3 / 23`), and playback look badges.
+- **Multi-language & orientation support**: Opens all 34 ILCE-1 4.00 system languages with portrait short-name fallbacks and dual landscape/portrait icon views.
+- **Hardened wake & persistence**: Fixes post-wake `Fn` fallback to plain `FL`, single fade readback retry, and save-before-card-read failures; persists to `A1FL23A.CFG` / `A1FL23B.CFG` on the card root.
 
-### 3. Native Camera Menu (`MENU → Setup → Extension` · 8 Rows / 28 Options · Auto-Saved)
-All 8 core settings live directly inside Sony's native Setup menu (Group `13 Extension`, right below `12 Setup Option`) and **automatically persist to `A1EX2A.CFG` / `A1EX2B.CFG` on the card root** across battery-pull cold boots (return to live view, release buttons, and wait a few seconds for card write completion). Simplified Chinese, full Japanese, and clean readable English fallback for all other languages are supported:
+### 3. Native Camera Menu
+All 8 core settings (28 options) live directly inside Sony's native **`MENU → Setup → Extension`** menu (Group `13 Extension`, right below `12 Setup Option`) and **automatically persist to `A1EX2A.CFG` / `A1EX2B.CFG` on the card root** across battery-pull cold boots (return to live view, release buttons, and wait a few seconds for card write completion). Simplified Chinese, full Japanese, and clean readable English fallback for all other languages are supported:
 
 ![ILCE-1 4.00 Setup → Extension in QEMU (English)](images/menu-extension-en.png)
 
@@ -39,15 +40,15 @@ All 8 core settings live directly inside Sony's native Setup menu (Group `13 Ext
 - **Full-Time DMF** (`Off` / `On`, default `On`, works independently even when AI is Off)
 - **3rd-party 30fps** (`Off` / `On`, first-boot default `On` — controls the R21 3rd-party AF-C 30 fps unlock)
 
-### 4. Native 30 fps Still Pre-Capture (3-Way Trigger · 34-Language Banner · AWB Fix)
+### 4. Native 30 fps Still Pre-Capture
 - **Half-press or logical `AF-ON` to roll buffer, full-press to commit, release to cancel with zero card writes.**
-- **3-way trigger mode (`Pre-Cap Trigger`, New in V2.50)**: Choose `Half-press`, `AF-On Button`, or `Both` (default), following α1 II behavior and respecting Sony's `AF w/ Shutter` setting.
+- **3-way trigger mode (`Pre-Cap Trigger`)**: Choose `Half-press`, `AF-On Button`, or `Both` (default), following α1 II behavior and respecting Sony's `AF w/ Shutter` setting.
 - **Shutter AWB Lock fix**: Fixes the purple cast / zero-WB metadata issue (#5) when `Shutter AWB Lock` (Half-Press or Continuous) is active and Pre-Capture drops frame 0 before development.
 - **All 5 formats**: `RAW`, `RAW+JPEG`, `RAW+HEIF`, `JPEG`, `HEIF`.
-- **One-button C-key toggle + 34-language HUD banner**: The first unassigned custom button in **`C3 → C1 → C2 → C4`** order toggles Pre-Capture ON/OFF with a left-aligned localized status banner (33 languages + English fallback) and persists the choice.
+- **One-button C-key toggle & localized HUD banner**: The first unassigned custom button in **`C3 → C1 → C2 → C4`** order toggles Pre-Capture ON/OFF with a left-aligned localized status banner (33 languages + English fallback) and persists the choice.
 
-### 5. On-Camera AI Subject Recognition (~1.6× Lossless Speedup · Experimental RT Assist)
-- **Bit-exact NEON engine speedup (V2.10)**: Upgraded reverse-packed NEON convolution, sparse scan, and lossless NEON nearest-neighbor sampler cut real-camera Cortex-A35 median inference time by **`36%–40%`** (`~66.9 ms / ~15 Hz` median, `45.95 ms / 21.8 Hz` peak) with zero changes to model weights or outputs.
+### 5. On-Camera AI Subject Recognition
+- **Bit-exact NEON engine speedup**: Hand-tuned reverse-packed NEON convolution, sparse scan, and lossless NEON nearest-neighbor sampler cut real-camera Cortex-A35 median inference time by **`36%–40%`** (`~66.9 ms / ~15 Hz` median, `45.95 ms / 21.8 Hz` peak) with zero changes to model weights or outputs.
 - **19 compact core models (`card-files/A1MODELS/`, 18.25 MiB total, identical to V2.00)**: Multi-class `Auto` (`A1YOLO2.BIN`) plus 6 dedicated V6 specialists (`Bird`, `Human`, `Animal`, `Insect`, `Plane`, `Car`) with local `L0` eye/head refinement.
 - **Portrait & Camera Rotation (`0° / 90° / 180° / 270°`)**: Reads hardware display orientation unconditionally, runs lossless 1:1 sliding-window rotation inference, un-rotates coordinates transparently to sensor space, and adapts `480×640` portrait HUD drawing.
 - **Spot / Zone `2×` HD ROI**: Uses centered `2×` `L0` crops and ROI filtering when using Spot/Zone/Center/Custom focus areas, automatically unlocking full-frame tracking once Real-Time Tracking locks on.
@@ -67,18 +68,19 @@ All 8 core settings live directly inside Sony's native Setup menu (Group `13 Ext
 | **Car** | `Normal` / `Hi-Res` | `CAR_V6.BIN` | `192×128` / `256×160` | `CAR_L0_V6.BIN` + `CAR_L0_FAST7.BIN` | Dedicated specialist + local front/helmet refinement |
 | **Train** | `Normal` only | `A1YOLO2.BIN` (masked to Train) | `192×128` | None | Reuses resident multi-class model (0 ms switch); no V6 specialist so `Hi-Res` is hidden |
 
-#### Overview of the 19 Core Models (3-Thread Custom Cortex-A35 NEON INT8 Engine)
+#### Overview of the 19 Core Models
+All models run on the custom 3-thread Cortex-A35 NEON INT8 engine:
 - **`A1YOLO2.BIN` (1 file · `2.58 MiB`)**: Full-structure **stock YOLO11n** (C3k2 / SPPF / PAN-FPN / C2PSA / 3-scale Detect + 16-bin DFL, 156 layers, `194.51 MMAC`) exported via INT8 PTQ without pruning or retraining; powers `Auto` (6 classes, excluding Insect) and `Train`.
 - **`*_V6.BIN` (6 files · `2.38 MiB` each)**: Single-class **YOLO11n-derived INT8 specialists** (159 layers, `189.36 MMAC` at `192×128`) trained with YOLO11l distillation, hard-negative mining, and long-range curriculum learning, adding a P3 part/eye head; each file runs at either `Normal (192×128)` or `Hi-Res (256×160)`. `INSECT_V6.BIN` is the only model supporting insects.
 - **`*_L0_V6.BIN` (6 files · `45 KB` each)**: Ultra-compact **14-layer INT8 local part/eye refiners** (`12.46 MMAC`, `96×96` crop from `L0`) refining head/eye (`Bird`/`Human`/`Animal`), head (`Insect`), nose/cockpit (`Plane`), or windshield/front (`Car`).
 - **`*_L0_FAST7.BIN` (6 files · `195 KB` each)**: Fast **16-layer INT8 single-window local verifiers** (`15.11 MMAC`, `96×96` crop around the previous box, center head without DFL/eye output), an order of magnitude lighter than full-frame detection for post-lock verification and distant-subject re-checks.
 
-### 6. AF-S / AF-C Full-Time DMF (True Anti-Bump Deadzone)
+### 6. AF-S / AF-C Full-Time DMF
 - **AF-C**: Turning the focus ring immediately clears the green box and pauses AF without fighting the motor, then resumes AF automatically `~0.50 s` after stopping.
 - **AF-S**: Works both idle and after focus lock (clears green box and holds manual focus with zero pull-back until S1 release).
 - **Anti-bump entry deadzone**: Masks subtle `< 30 tick` (`~15°`) accidental touches before downstream AF handlers react, then gives zero-deadzone `±1` micro-stepping once engaged.
 
-### 7. Native Movie Human / Animal / Bird Eye AF & Card Auto-Load
+### 7. Movie Animal / Bird Eye AF & Card Auto-Load
 - Unlocks Movie Animal and Bird Eye AF directly in Sony's native `Face/Eye Subject` menu.
 - **Upgrade without re-flashing**: Users who already installed Stage 1 + Card Auto-Loader (`v1.00–v2.10`) only need to update the memory card (`install-card`, or `--plugin-only` if upgrading from `v2.00 / v2.10`) and perform one battery-pull cold boot.
 
