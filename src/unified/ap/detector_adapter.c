@@ -311,13 +311,26 @@ int p1_det_prepare_l1(const uint8_t *model_buf, const uint8_t *l1_uyvy, uint32_t
     return p1_det_prepare_l1_ex(model_buf, l1_uyvy, l1_bytes, l1_w, l1_h, l1_stride, P1_YOLO2_AVAIL_MASK);
 }
 
+typedef struct {
+    uint16_t halo[640], peaks[640];
+    uint32_t active, total[3][2], enabled, relaxed;
+} R2Plan;
+typedef struct { R2Plan plan; uint8_t spare[28]; } R2Lane;
+_Static_assert(sizeof(R2Plan) == 2596, "R2Plan ABI");
+_Static_assert(sizeof(R2Lane) == 2624, "R2Lane ABI");
+static R2Lane g_r2_plans[3] __attribute__((aligned(64)));
+extern int r2s_worker(A1S_Job *, R2Plan *, uint32_t, uint32_t);
+extern int r2s_serial(A1S_Job *, R2Plan *, uint32_t);
+extern int r2y_worker(A1YoloJob *, R2Plan *, uint32_t, uint32_t);
+extern int r2y_serial(A1YoloJob *, R2Plan *, uint32_t);
+extern const uint8_t *r2_bind_local(const uint8_t *);
 void p1_det_worker(uint32_t tid) {
     if (g_active_job_kind == JOB_KIND_A1SPEC6_S1) {
-        a1s_worker(&g_a1s_s1_job, tid);
+        if (tid < 3u) (void)r2s_worker(&g_a1s_s1_job, &g_r2_plans[tid].plan, tid, 1u);
     } else if (g_active_job_kind == JOB_KIND_A1SPEC6_S2) {
         a1s_worker(&g_a1s_s2_job, tid);
     } else if (g_active_job_kind == JOB_KIND_A1YOLO2) {
-        a1y_worker(&g_a1y_job, tid);
+        if (tid < 3u) (void)r2y_worker(&g_a1y_job, &g_r2_plans[tid].plan, tid, 1u);
     } else if (g_active_job_kind == JOB_KIND_A1MOD2_S1) {
         a1v2_worker(&g_a1v2_s1_job, tid);
     } else if (g_active_job_kind == JOB_KIND_A1MOD2_S2) {
@@ -327,11 +340,11 @@ void p1_det_worker(uint32_t tid) {
 
 void p1_det_serial(void) {
     if (g_active_job_kind == JOB_KIND_A1SPEC6_S1) {
-        a1s_serial(&g_a1s_s1_job);
+        (void)r2s_serial(&g_a1s_s1_job, &g_r2_plans[0].plan, 1u);
     } else if (g_active_job_kind == JOB_KIND_A1SPEC6_S2) {
         a1s_serial(&g_a1s_s2_job);
     } else if (g_active_job_kind == JOB_KIND_A1YOLO2) {
-        a1y_serial(&g_a1y_job);
+        (void)r2y_serial(&g_a1y_job, &g_r2_plans[0].plan, 1u);
     } else if (g_active_job_kind == JOB_KIND_A1MOD2_S1) {
         a1v2_serial(&g_a1v2_s1_job);
     } else if (g_active_job_kind == JOB_KIND_A1MOD2_S2) {
@@ -678,7 +691,7 @@ int p1_det_prepare_l0_crop(const uint8_t *crop_uyvy, uint32_t crop_w, uint32_t c
     if (g_det_stage2_fmt == P1_DET_FMT_A1SPEC6) {
         uint32_t cmask = map_p1s3_mask_to_codex(1u << g_det_stage2_cls);
         if (cmask == 0u) return -2;
-        int rc = a1s_prepare(&g_a1s_s2_job, g_refiner_ptr, g_det_arena, A1S_REFINE_ARENA,
+        int rc = a1s_prepare(&g_a1s_s2_job, r2_bind_local(g_refiner_ptr), g_det_arena, A1S_REFINE_ARENA,
                              crop_uyvy, bytes, crop_w, crop_h, crop_w, cmask);
         if (rc == 0) g_active_job_kind = JOB_KIND_A1SPEC6_S2;
         return rc;

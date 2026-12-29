@@ -13,3 +13,4 @@ admin-report.txt
 check.json
 .env
 preview.exe
+src/unified/build/

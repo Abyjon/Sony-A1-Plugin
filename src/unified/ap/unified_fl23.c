@@ -27,9 +27,9 @@ extern int fl_preflight_mask(uint32_t,uint32_t,uint32_t,uint32_t);
 #include <stddef.h>
 #include "unified_shared.h"
 #include "unified_fl23.h"
-#include "../../a1-fl23/v2-handoff/fl_bind.h"
-#include "../../a1-fl23/v2-handoff/fl_jobs.h"
-#include "../../a1-fl23/v2-handoff/fl_rt842.h"
+#include "fl_bind.h"
+#include "fl_jobs.h"
+#include "fl_rt842.h"
 
 #define RTLD_DEFAULT ((void *)0)
 extern void *dlsym(void *handle, const char *symbol);

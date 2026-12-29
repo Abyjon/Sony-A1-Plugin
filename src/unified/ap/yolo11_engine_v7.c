@@ -89,7 +89,7 @@ static inline void tile(const i8 *x[4],const i8 *wt,int n,int count,i8 *out,int 
         for(int t=0;t<count;t++)finish(a[t],bias+k,mul+k,out+t*oc+k,act);
     }
 }
-static inline void pixels(const A1YoloJob*j,i8 *out,int start,int end){
+static inline void pixels_ref(const A1YoloJob*j,i8 *out,int start,int end){
     const int w=j->width,h=j->height;
     for(int p=start;p<end;p++){
         int x=((p%A11_W)*2+1)*w/(2*A11_W),y=((p/A11_W)*2+1)*h/(2*A11_H);
@@ -100,6 +100,13 @@ static inline void pixels(const A1YoloJob*j,i8 *out,int start,int end){
         out[3*p+2]=(clip(l+((454*u+128)>>8),-128,127)+128)>>1;
     }
 }
+#ifdef __aarch64__
+#define R3_JOB A1YoloJob
+#include "nearest.h"
+#undef R3_JOB
+#else
+#define pixels pixels_ref
+#endif
 static inline int rescale(int a,int m){return (int)(((i64)a*m+(1<<19))>>20);}
 /* Hook point for offline verification before the next layer reuses storage. */
 __attribute__((noinline,used)) void a1y_observe(u32 idx,u32 lane,u32 threads){
@@ -119,28 +126,32 @@ static void layer(const A1YoloJob*j,int idx,int tid,int threads){
     extern int v2_yolo_fast(const u8*,i8*,int,int,int);
     if(v2_yolo_fast(j->model,j->arena,idx,tid,threads))return;
     if(op==1){
-        for(int p=lo;p<hi;p+=4){
-            i8 patch[4][9*256];
-
+        /* Compact fallback. A 1x1 bypasses patch storage entirely.
+           For 3x3 choose 4, 2 or 1 positions so 9*IC*step <= 2304.
+           Each lane keeps the original [lo,hi) interval. */
+        int step=d[14]==1||ic<=64?4:ic<=128?2:1;
+        for(int p=lo;p<hi;p+=step){
+            i8 patch[9*256];
             const i8 *x[4];
-            int count=min2(4,hi-p);
+            int count=min2(step,hi-p);
             for(int t=0;t<count;t++){
                 int at=p+t;
                 if(d[14]==1)x[t]=a+at*pitch;
                 else{
                     int r=(at/w)*s,col=(at%w)*s,k=0;
+                    i8 *window=patch+t*(9*ic);
                     for(int y=r-1;y<=r+1;y++)for(int v=col-1;v<=col+1;v++){
                         if(y>=0&&v>=0&&y<ih&&v<iw){
                             const i8 *srcp=a+(y*iw+v)*ic;
                             int l=0;
 #ifdef __aarch64__
-                            for(;l+16<=ic;l+=16)vst1q_s8(patch[t]+k+l,vld1q_s8(srcp+l));
+                            for(;l+16<=ic;l+=16)vst1q_s8(window+k+l,vld1q_s8(srcp+l));
 #endif
-                            for(;l<ic;l++)patch[t][k+l]=srcp[l];
+                            for(;l<ic;l++)window[k+l]=srcp[l];
                             k+=ic;
-                        }else for(int l=0;l<ic;l++)patch[t][k++]=0;
+                        }else for(int l=0;l<ic;l++)window[k++]=0;
                     }
-                    x[t]=patch[t];
+                    x[t]=window;
                 }
             }
             for(int t=count;t<4;t++)x[t]=x[0];
@@ -305,3 +316,6 @@ YAPI u32 a1y_locked(const A1YoloJob*j,A1YoloBox out[8],uint32_t limit,const Stic
 }
 
 YAPI u32 a1y_results(const A1YoloJob*j,A1YoloBox out[8],u32 limit){return a1y_locked(j,out,limit,0);}
+
+#define R2_SPEC 0
+#include "sparse.h"
