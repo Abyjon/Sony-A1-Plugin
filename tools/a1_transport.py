@@ -37,7 +37,15 @@ DEVICE_INFO = b"../../usr/share/pmbp/DeviceInfo.xml"
 DEVICE_INFO_LEN = 517
 DEVICE_INFO_SHA256 = "e44713178fad970870ead845c93abdfcf150c418de11b306da91f2d09d67c1b7"
 
+MOUNT_ERROR = 0x10000004
+UMOUNT_ERROR = 0x10000005
 NO_FILE = 0x10000006
+MKDIR_ERROR = 0x1000000D
+RMDIR_ERROR = 0x1000000E
+
+JIRITSU_MOUNT = 0x4002
+MOUNT_SERVICE_PAYLOAD = b"\x00\x00"
+UNMOUNT_SERVICE_PAYLOAD = b"\x00\x01"
 SERVICE_HEADER = struct.Struct("<IHHBBBB")
 SERVICE_PART_MAX = 0x100000
 SERVICE_RESPONSE_MAX = 8 * 1024 * 1024 + 4
@@ -301,7 +309,15 @@ def live_camera():
         auth.authenticate()
         camera = SonySenserCamera(_make_bounded_device(driver))
         camera.connection_info = conn_info
-        yield camera
+        camera._cleanup_callbacks = []
+        try:
+            yield camera
+        finally:
+            for cb in reversed(camera._cleanup_callbacks):
+                try:
+                    cb()
+                except Exception as exc:
+                    print(f"[WARN] Service session cleanup warning: {exc}", file=sys.stderr)
     finally:
         try:
             if auth is not None:
@@ -323,6 +339,11 @@ class CameraFiles:
         self.failed = False
         self.write_permit = False
         self.delete_permit = False
+        self._mount_permit = False
+        self._unmount_permit = False
+        self._mount_used = False
+        self._unmount_used = False
+        self._mounted_by_session = False
 
     def command(self, code: int, data: bytes) -> tuple[int, bytes]:
         if self.failed:
@@ -333,6 +354,19 @@ class CameraFiles:
         elif code == 0x4011:
             if self.selected not in self.readable or data != b"\0\xff\0":
                 raise ValueError("Invalid read request")
+        elif code == JIRITSU_MOUNT:
+            if data == MOUNT_SERVICE_PAYLOAD:
+                if not self._mount_permit or self._mount_used or self._mounted_by_session:
+                    raise ValueError("Invalid single-use service mount permit")
+                self._mount_permit = False
+                self._mount_used = True
+            elif data == UNMOUNT_SERVICE_PAYLOAD:
+                if not self._unmount_permit or self._unmount_used or not self._mounted_by_session:
+                    raise ValueError("Invalid single-use service unmount permit")
+                self._unmount_permit = False
+                self._unmount_used = True
+            else:
+                raise ValueError(f"Unsupported JIRITSU_MOUNT payload: {data!r}")
         elif code == 0x4010:
             if (
                 not self.verified
@@ -374,14 +408,41 @@ class CameraFiles:
         if st != 0:
             raise RuntimeError(f"Select {path!r} failed: {st:#x}")
 
-    def read(self, path: bytes) -> bytes | None:
+    def _read_raw(self, path: bytes) -> tuple[int, bytes]:
         self.select(path)
-        st, body = self.command(0x4011, b"\0\xff\0")
+        return self.command(0x4011, b"\0\xff\0")
+
+    def read(self, path: bytes) -> bytes | None:
+        st, body = self._read_raw(path)
         if st == NO_FILE:
             return None
         if st != 0:
             raise RuntimeError(f"Read {path!r} failed: {st:#x}")
         return body
+
+    def _mount_service_partition(self) -> None:
+        self._mount_permit = True
+        st, _ = self.command(JIRITSU_MOUNT, MOUNT_SERVICE_PAYLOAD)
+        if st != 0:
+            raise RuntimeError(f"JIRITSU_MOUNT (00 00) failed: {st:#x}")
+        self._mounted_by_session = True
+        print("[INFO] Service workspace /tmp/jiritsu lazily mounted via JIRITSU_MOUNT (0x4002).")
+        cbs = getattr(self.camera, "_cleanup_callbacks", None)
+        if isinstance(cbs, list):
+            cbs.append(self.release_service_partition)
+
+    def release_service_partition(self) -> int | None:
+        if not self._mounted_by_session or self._unmount_used or self.failed:
+            return None
+        self._unmount_permit = True
+        st, _ = self.command(JIRITSU_MOUNT, UNMOUNT_SERVICE_PAYLOAD)
+        self._mounted_by_session = False
+        if st != 0:
+            print(
+                f"[WARN] JIRITSU_MOUNT unmount (00 01) returned {st:#x} (/tmp/jiritsu may remain until reboot).",
+                file=sys.stderr,
+            )
+        return st
 
     def delete_path(self, path: bytes) -> bool:
         if self.read(path) is None:
@@ -408,9 +469,14 @@ class CameraFiles:
 
     def preflight_ilce1_400(self) -> None:
         """Strictly verify connected camera is Sony ILCE-1 (Gen-1) Official Firmware 4.00."""
-        di = self.read(DEVICE_INFO)
-        if di is None:
+        st, di = self._read_raw(DEVICE_INFO)
+        if st == MOUNT_ERROR:
+            self._mount_service_partition()
+            st, di = self._read_raw(DEVICE_INFO)
+        if st == NO_FILE:
             raise RuntimeError("Failed to read DeviceInfo.xml from camera.")
+        if st != 0:
+            raise RuntimeError(f"Read {DEVICE_INFO!r} failed: {st:#x}")
         actual_hash = sha256(di)
         if len(di) != DEVICE_INFO_LEN or actual_hash != DEVICE_INFO_SHA256:
             raise RuntimeError(

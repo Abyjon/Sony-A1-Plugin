@@ -176,6 +176,93 @@ class RepoIntegrityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cf.select(b"../../etc/shadow")
 
+    def test_07b_lazy_jiritsu_mount_fallback_and_guards(self):
+        class MountFakeCam:
+            def __init__(self, device_info: bytes, *, pre_mounted: bool, mount_rc: int = 0, unmount_rc: int = 0):
+                self.files = {a1_transport.DEVICE_INFO: device_info}
+                self.mounted = pre_mounted
+                self.mount_rc = mount_rc
+                self.unmount_rc = unmount_rc
+                self.selected = None
+                self.mount_calls = []
+                self._cleanup_callbacks = []
+
+            def _sendAdjustControlPacket(self, _a, code, data):
+                if code == a1_transport.JIRITSU_MOUNT:
+                    self.mount_calls.append(data)
+                    if data == a1_transport.MOUNT_SERVICE_PAYLOAD:
+                        if self.mount_rc == 0:
+                            self.mounted = True
+                        return self.mount_rc.to_bytes(4, "little")
+                    if data == a1_transport.UNMOUNT_SERVICE_PAYLOAD:
+                        if self.unmount_rc == 0:
+                            self.mounted = False
+                        return self.unmount_rc.to_bytes(4, "little")
+                    return (0x10000201).to_bytes(4, "little")
+                if code == 0x400F:
+                    self.selected = data[1:]
+                    return (0).to_bytes(4, "little")
+                if code == 0x4011:
+                    if not self.mounted:
+                        return a1_transport.MOUNT_ERROR.to_bytes(4, "little")
+                    if self.selected not in self.files:
+                        return a1_transport.NO_FILE.to_bytes(4, "little")
+                    return (0).to_bytes(4, "little") + self.files[self.selected]
+                return (0).to_bytes(4, "little")
+
+        valid_di = b"X" * a1_transport.DEVICE_INFO_LEN
+        valid_sha = a1_transport.sha256(valid_di)
+
+        with mock.patch.object(a1_transport, "DEVICE_INFO_SHA256", valid_sha):
+            # 1. Pre-mounted camera: zero 0x4002 packets sent
+            cam_ok = MountFakeCam(valid_di, pre_mounted=True)
+            cf_ok = a1_transport.CameraFiles(cam_ok, readable=set(), deletable=set())
+            cf_ok.preflight_ilce1_400()
+            self.assertTrue(cf_ok.verified)
+            self.assertEqual(cam_ok.mount_calls, [])
+            self.assertEqual(cam_ok._cleanup_callbacks, [])
+
+            # 2. Unmounted camera (0x10000004): mounts via 00 00, passes preflight, unmounts via 00 01 on exit
+            cam_lazy = MountFakeCam(valid_di, pre_mounted=False)
+            cf_lazy = a1_transport.CameraFiles(cam_lazy, readable=set(), deletable=set())
+            cf_lazy.preflight_ilce1_400()
+            self.assertTrue(cf_lazy.verified)
+            self.assertEqual(cam_lazy.mount_calls, [b"\x00\x00"])
+            self.assertEqual(len(cam_lazy._cleanup_callbacks), 1)
+            for cb in cam_lazy._cleanup_callbacks:
+                self.assertEqual(cb(), 0)
+            self.assertEqual(cam_lazy.mount_calls, [b"\x00\x00", b"\x00\x01"])
+            self.assertFalse(cam_lazy.mounted)
+
+            # 3. Unmounted camera with wrong DeviceInfo: still blocked AND cleanup still unmounts
+            cam_bad = MountFakeCam(b"<DeviceInfo>ILCE-1M2</DeviceInfo>", pre_mounted=False)
+            cf_bad = a1_transport.CameraFiles(cam_bad, readable=set(), deletable=set())
+            with self.assertRaises(RuntimeError):
+                cf_bad.preflight_ilce1_400()
+            self.assertFalse(cf_bad.verified)
+            self.assertEqual(cam_bad.mount_calls, [b"\x00\x00"])
+            for cb in cam_bad._cleanup_callbacks:
+                cb()
+            self.assertEqual(cam_bad.mount_calls, [b"\x00\x00", b"\x00\x01"])
+
+            # 4. Mount failure (0x1000000D): stops cleanly without registering unmount
+            cam_fail = MountFakeCam(valid_di, pre_mounted=False, mount_rc=a1_transport.MKDIR_ERROR)
+            cf_fail = a1_transport.CameraFiles(cam_fail, readable=set(), deletable=set())
+            with self.assertRaises(RuntimeError) as ctx:
+                cf_fail.preflight_ilce1_400()
+            self.assertIn("0x1000000d", str(ctx.exception))
+            self.assertEqual(cam_fail.mount_calls, [b"\x00\x00"])
+            self.assertEqual(cam_fail._cleanup_callbacks, [])
+
+            # 5. Guard refusals: card mount, bad lengths, unpermitted mount/unmount
+            for bad_payload in (b"\x01\x00", b"", b"\x00", b"\x00\x00\x00"):
+                with self.assertRaises(ValueError):
+                    cf_ok.command(a1_transport.JIRITSU_MOUNT, bad_payload)
+            with self.assertRaises(ValueError):
+                cf_ok.command(a1_transport.JIRITSU_MOUNT, a1_transport.MOUNT_SERVICE_PAYLOAD)
+            with self.assertRaises(ValueError):
+                cf_ok.command(a1_transport.JIRITSU_MOUNT, a1_transport.UNMOUNT_SERVICE_PAYLOAD)
+
     def test_08_manager_cli_parser_and_mock_status(self):
         ap = a1_manager.build_parser()
         for argv in (
