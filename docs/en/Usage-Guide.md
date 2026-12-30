@@ -36,7 +36,7 @@ The plugin mounts an **`Extension`** group (`13 Extension`, right below `12 Setu
 | **Mode Dial** | `P` / `A` / `S` / `M` (Still) | Pre-Capture operates in still shooting modes only |
 | **Drive Mode** | **Continuous** (**`Hi+`** recommended) | Not active in Single, Self-timer, or Bracket modes |
 | **Shutter Type** | **Electronic Shutter** | `MENU → Shooting → Shutter/Silent → Shutter Type → Electronic Shut.` |
-| **Auto Review** | **Off** | `MENU → Shooting → Shooting Display → Auto Review → Off` (prevents blocking re-arming) |
+| **Auto Review** | **Off** | `MENU → Setup → Display Option → Auto Review → Off` (prevents blocking re-arming) |
 | **File Format** | **All 5 formats supported** | `RAW`, `RAW+JPEG`, `RAW+HEIF`, `JPEG`, `HEIF` |
 | **Quick Toggle Key** | Set **any one** of `C1`–`C4` to **`Not Set`** | `MENU → Setup → Operation Customize → Custom Key/Dial Set.` (Still) |
 

@@ -34,13 +34,13 @@
   "artifacts": {
     "stage1_patch": {
       "path": "firmware/stage1/a1-stage1-patch.so",
-      "size": 47536,
-      "sha256": "115c125bff193efe647d0235c9ae7554e47483e455c7cf690a15230e668858ed"
+      "size": 47728,
+      "sha256": "6f27ee1e55005edc7936a4078a1e491b831956f1e8be61c3d5ec5985dc6d3c0f"
     },
     "stage1_restore": {
       "path": "firmware/stage1/a1-stage1-restore.so",
-      "size": 48000,
-      "sha256": "1c3b6b477fb32ff39118619091b03503eb49a9eab05d86840a6be64a4825d281"
+      "size": 48192,
+      "sha256": "fb8e66febbb2ea03e3845c62fc66f59bb2639d25c6c837c19fb794a86dfaaf66"
     },
     "stage1_verify_ro": {
       "path": "firmware/stage1/a1-stage1-verify-ro.so",
