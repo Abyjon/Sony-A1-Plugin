@@ -63,18 +63,22 @@
 
 ## （可选但强烈推荐）备份原厂 18 MiB CP NOR 固件
 
-在修改任何闪存之前，你可以为自己这台相机留一份 100% 只读的原厂 CP NOR 备份（零写入、绝对安全）：
+首次安装前，可以为这台相机保存一份原厂 CP NOR 备份。备份过程只读取 NOR，把临时文件放在相机的 `/log` 目录。
 
 ```bash
 # 1. 启动机内只读备份（约需 30 秒，零写入 NOR）
 python tools/a1_manager.py backup-nor
 
 # 2. 等待约 35 秒，等相机写完日志后，断开 USB → 拔插电池冷启 → 开机重插 USB
-# 3. 拉回备份到本地 backups/ 目录并自动校验 3 个目标扇区 MD5
+# 3. 下载到本地 backups/，核对完成标记、18 个分片和 3 个目标扇区
 python tools/a1_manager.py fetch-nor-backup
 ```
 
-确认 `backups/nor-18m-xxxx/nor_full_18m.bin`（18,874,368 字节）与 3 个扇区均为 `MATCH` 后，可执行工具提示的 `clean-nor-backup` 命令释放相机 `/log` 空间。请妥善保存该备份文件。
+**看到 `[OK] Verified 18 MiB NOR backup` 才算校验通过。** 首次安装前应看到三个 `MATCH STOCK`。三个 `MATCH PATCHED` 表示备份包含已安装的 Stage 1，请与原厂备份分开保存。
+
+若出现 `UNEXPECTED`、原厂与补丁扇区混合、日志不完整或分片校验失败，请停止安装，保留本地和机内文件。工具会返回非零退出码并退出当前菜单。
+
+请保留整个 `backups/nor-18m-…/` 目录，包括 `nor_full_18m.bin`（18,874,368 字节）和 `backup.log`。确认备份通过后，可按工具提示执行 `clean-nor-backup` 释放机内临时空间。清理前会重新校验本地备份并比对机内日志。
 
 ---
 

@@ -5,7 +5,9 @@ Comprehensive offline self-test suite for Sony-A1-Plugin.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import py_compile
 import re
@@ -373,6 +375,130 @@ class RepoIntegrityTests(unittest.TestCase):
             )
             # Either exits 0 cleanly (deps installed) or prints clean pip message — never batch syntax error
             self.assertNotIn("was unexpected at this time", res.stdout + res.stderr)
+
+
+class NorBackupTests(unittest.TestCase):
+    """Exercise the CLI, on-disk backup and menu without opening a USB device."""
+
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        self.dest = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.manifest = a1_manager.load_manifest()
+        for sector in self.manifest["stage1_sectors"].values():
+            sector["stock_md5"] = a1_manager.md5(b"S" * 4096)
+            sector["patched_md5"] = a1_manager.md5(b"P" * 4096)
+        stack.enter_context(mock.patch.object(a1_manager, "BACKUPS_DIR", self.dest))
+        stack.enter_context(mock.patch.object(a1_manager, "load_manifest", return_value=self.manifest))
+        self.live = stack.enter_context(mock.patch.object(a1_transport, "live_camera"))
+        self.cf = stack.enter_context(mock.patch.object(a1_transport, "CameraFiles", autospec=True)).return_value
+        self.remote = {}
+        self.cf.read.side_effect = self.remote.get
+        self.cf.delete_exact.return_value = True
+        self.log_path = a1_manager.NOR_BKP_FILES["backup.log"]
+
+    def prepare(self, sectors=b"SSS"):
+        # Sector positions are independent of the implementation under test.
+        parts = {name: bytes(0x100000) for name in a1_manager.NOR_BKP_PARTS}
+        for address, value in zip((0x200000, 0x517000, 0x1039000), sectors):
+            idx, offset = divmod(address, 0x100000)
+            name = f"nor_p{idx:02d}.bin"
+            part = bytearray(parts[name])
+            part[offset:offset + 4096] = bytes([value]) * 4096
+            parts[name] = bytes(part)
+        lines = []
+        for name, data in parts.items():
+            self.remote[a1_manager.NOR_BKP_FILES[name]] = data
+            lines.append(f"{a1_manager.md5(data)}  /log/a1_nor_backup/{name}\n")
+        self.remote[self.log_path] = ("".join(lines) + "STATUS=BACKUP_COMPLETE\n").encode()
+
+    def run_tool(self, *args):
+        messages = io.StringIO()
+        with contextlib.redirect_stdout(messages), contextlib.redirect_stderr(messages):
+            code = a1_manager.main(list(args))
+        return code, messages.getvalue()
+
+    def test_verified_stock_and_patched(self):
+        for sectors in (b"SSS", b"PPP"):
+            with self.subTest(sectors=sectors):
+                self.prepare(sectors)
+                rc, output = self.run_tool("fetch-nor-backup")
+                self.assertEqual(rc, 0, output)
+                self.assertEqual(output.count("MATCH"), 3)
+                self.assertIn("clean-nor-backup --verified-dir", output)
+        self.assertEqual(len(list(self.dest.glob("*/nor_full_18m.bin"))), 2)
+
+    def test_unexpected_or_mixed_sectors_keep_image_but_fail(self):
+        for sectors in (b"XSS", b"SXS", b"SSX", b"XXX", b"SSP"):
+            with self.subTest(sectors=sectors):
+                self.prepare(sectors)
+                rc, output = self.run_tool("fetch-nor-backup")
+                self.assertNotEqual(rc, 0)
+                self.assertIn("UNEXPECTED" if b"X" in sectors else "Mixed", output)
+                self.assertNotIn("[OK]", output)
+                self.assertNotIn("clean-nor-backup", output)
+        self.assertEqual(len(list(self.dest.glob("*/nor_full_18m.bin"))), 5)
+        self.cf.delete_exact.assert_not_called()
+
+    def test_missing_or_corrupt_parts_and_failed_log(self):
+        part = a1_manager.NOR_BKP_FILES["nor_p07.bin"]
+        for issue in ("missing", "short", "corrupt", "no_log", "failed", "duplicate", "missing_hash"):
+            with self.subTest(issue=issue):
+                self.prepare()
+                log = self.remote[self.log_path]
+                if issue == "missing":
+                    del self.remote[part]
+                elif issue == "short":
+                    self.remote[part] = b"short"
+                elif issue == "corrupt":
+                    self.remote[part] = b"!" + self.remote[part][1:]
+                elif issue == "no_log":
+                    del self.remote[self.log_path]
+                elif issue == "failed":
+                    self.remote[self.log_path] = log.replace(b"BACKUP_COMPLETE", b"FAIL_PART_07")
+                elif issue == "duplicate":
+                    self.remote[self.log_path] = log.splitlines(keepends=True)[0] + log
+                else:
+                    self.remote[self.log_path] = log.split(b"\n", 1)[1]
+                rc, output = self.run_tool("fetch-nor-backup")
+                self.assertNotEqual(rc, 0, output)
+                self.assertNotIn("[OK]", output)
+                self.assertNotIn("clean-nor-backup", output)
+
+    def test_cleanup_checks_saved_image_and_current_camera_log(self):
+        self.prepare()
+        self.assertEqual(self.run_tool("fetch-nor-backup")[0], 0)
+        (folder,) = self.dest.iterdir()
+        args = ("clean-nor-backup", "--verified-dir", str(folder))
+        image = folder / "nor_full_18m.bin"
+        self.live.reset_mock()
+        with image.open("r+b") as saved:
+            saved.write(b"!")
+            saved.flush()
+            self.assertNotEqual(self.run_tool(*args)[0], 0)
+            self.live.assert_not_called()
+            saved.seek(0)
+            saved.write(b"\0")
+        self.remote[self.log_path] = b"different camera backup"
+        self.assertNotEqual(self.run_tool(*args)[0], 0)
+        self.cf.delete_exact.assert_not_called()
+        self.cf.delete_path.assert_not_called()
+        self.remote[self.log_path] = (folder / "backup.log").read_bytes()
+        self.assertEqual(self.run_tool(*args)[0], 0)
+        self.assertEqual(self.cf.delete_exact.call_count, 19)
+        self.cf.delete_exact.assert_called_with(self.log_path, a1_manager.sha256(self.remote[self.log_path]))
+
+    def test_failed_verification_ends_menu_before_install(self):
+        with mock.patch.object(a1_manager, "cmd_install_stage1") as install:
+            for result in (2, RuntimeError("interrupted download")):
+                with mock.patch.object(a1_manager, "cmd_fetch_nor_backup", side_effect=[result]), \
+                     mock.patch("builtins.input", side_effect=["5", "6", "q"]):
+                    self.assertNotEqual(self.run_tool()[0], 0)
+                    install.assert_not_called()
+            with mock.patch.object(a1_manager, "cmd_fetch_nor_backup", return_value=0), \
+                 mock.patch("builtins.input", side_effect=["5", "6", "q"]):
+                self.assertEqual(self.run_tool()[0], 0)
+                install.assert_called_once_with(auto_confirm=False)
 
 
 if __name__ == "__main__":

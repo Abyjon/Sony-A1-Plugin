@@ -70,11 +70,15 @@ Before making any flash changes, you can save a 100% read-only backup of your ca
 python tools/a1_manager.py backup-nor
 
 # 2. Wait ~35 seconds, disconnect USB -> battery-pull cold boot -> reconnect USB
-# 3. Download backup to backups/ and verify all 3 target sector MD5 hashes
+# 3. Download to backups/ and check the completion marker, 18 parts and 3 target sectors
 python tools/a1_manager.py fetch-nor-backup
 ```
 
-After confirming `backups/nor-18m-xxxx/nor_full_18m.bin` (18,874,368 bytes) and all 3 sectors report `MATCH`, run the printed `clean-nor-backup` command to free `/log` space and keep the backup safely stored.
+**Wait for `[OK] Verified 18 MiB NOR backup` before continuing.** Expect three `MATCH STOCK` results before a first installation. Three `MATCH PATCHED` results mean the backup includes Stage 1. Keep it separate from your original backup.
+
+If you see `UNEXPECTED`, mixed stock and patched sectors, an incomplete log or a failed part check, stop the installation and keep both copies. The tool returns a nonzero exit code and closes the current menu.
+
+Keep the entire `backups/nor-18m-…/` folder, including `nor_full_18m.bin` (18,874,368 bytes) and `backup.log`. After verification, you can run the printed `clean-nor-backup` command to free space on the camera. It rechecks the saved image and compares the two backup logs before cleanup.
 
 ---
 

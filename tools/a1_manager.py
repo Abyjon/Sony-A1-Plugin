@@ -73,6 +73,9 @@ NOR_BKP_SAMPLES = [
     "rodata_octal_4k.bin",
 ]
 NOR_BKP_PARTS = [f"nor_p{i:02d}.bin" for i in range(18)]
+NOR_PART_SIZE = 0x100000
+NOR_FULL_SIZE = len(NOR_BKP_PARTS) * NOR_PART_SIZE
+NOR_SECTOR_OFFSETS = {"S1": 0x00200000, "S2": 0x00517000, "S3": 0x01039000}
 NOR_BKP_FILES = {
     name: f"../../log/a1_nor_backup/{name}".encode("ascii")
     for name in ["backup.log", *NOR_BKP_SAMPLES, *NOR_BKP_PARTS]
@@ -273,11 +276,59 @@ def cmd_backup_nor() -> int:
     return 0
 
 
+def _nor_parts(image: bytes):
+    for idx, name in enumerate(NOR_BKP_PARTS):
+        start = idx * NOR_PART_SIZE
+        yield name, image[start:start + NOR_PART_SIZE]
+
+
+def _verify_nor_backup(full_path: Path, manifest: dict) -> tuple[bytes, bytes]:
+    """Verify the saved image against 4.00 and the in-camera backup worker's log."""
+    if not full_path.is_file() or full_path.stat().st_size != NOR_FULL_SIZE:
+        raise ValueError(f"Missing or incomplete 18 MiB NOR image at {full_path}")
+    image = full_path.read_bytes()
+    if len(image) != NOR_FULL_SIZE:
+        raise ValueError(f"Incomplete read of {full_path}")
+
+    print(f"     SHA-256: {sha256(image)}")
+    states = set()
+    for name, offset in NOR_SECTOR_OFFSETS.items():
+        digest = md5(image[offset:offset + 0x1000])
+        sector = manifest["stage1_sectors"][name]
+        if digest == sector["stock_md5"]:
+            state = "STOCK"
+        elif digest == sector["patched_md5"]:
+            state = "PATCHED"
+        else:
+            state = "UNEXPECTED"
+        states.add(state)
+        result = "UNEXPECTED" if state == "UNEXPECTED" else f"MATCH {state}"
+        print(f"     Sector {name} (0x{offset:08X}) MD5: {digest} ({result})")
+    if "UNEXPECTED" in states:
+        raise ValueError("One or more Stage 1 sectors have an unexpected checksum.")
+    if len(states) != 1:
+        raise ValueError("Mixed STOCK and PATCHED sectors. The backup is not a consistent Stage 1 image.")
+
+    # The worker truncates backup.log on start, then lists all part digests
+    # and writes its completion marker only after the last part is copied.
+    log = full_path.with_name("backup.log").read_bytes()
+    lines = log.splitlines()
+    if [line for line in lines if line.startswith(b"STATUS=")] != [b"STATUS=BACKUP_COMPLETE"]:
+        raise ValueError("backup.log does not confirm a completed backup.")
+    records = [line.split() for line in lines]
+    for name, part in _nor_parts(image):
+        path = b"/log/a1_nor_backup/" + name.encode("ascii")
+        hashes = [fields[0] for fields in records if len(fields) == 2 and fields[1] == path]
+        if hashes != [md5(part).encode("ascii")]:
+            raise ValueError(f"Missing, duplicate or mismatched checksum for {name} in backup.log.")
+    return image, log
+
+
 def cmd_fetch_nor_backup() -> int:
     manifest = load_manifest()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     out_dir = BACKUPS_DIR / f"nor-18m-{stamp}"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=False)
 
     readable = set(NOR_BKP_FILES.values())
     fetched = 0
@@ -297,44 +348,44 @@ def cmd_fetch_nor_backup() -> int:
         raise RuntimeError("No backup files found on camera (/log/a1_nor_backup/). Did you run backup-nor first?")
 
     parts = [out_dir / n for n in NOR_BKP_PARTS]
-    if all(p.is_file() and p.stat().st_size == 0x100000 for p in parts):
-        full_blob = b"".join(p.read_bytes() for p in parts)
-        full_path = out_dir / "nor_full_18m.bin"
-        full_path.write_bytes(full_blob)
-        s1_md5 = md5(full_blob[0x00200000:0x00201000])
-        s2_md5 = md5(full_blob[0x00517000:0x00518000])
-        s3_md5 = md5(full_blob[0x01039000:0x0103A000])
-        sec = manifest["stage1_sectors"]
-        s1_ok = s1_md5 in (sec["S1"]["stock_md5"], sec["S1"]["patched_md5"])
-        s2_ok = s2_md5 in (sec["S2"]["stock_md5"], sec["S2"]["patched_md5"])
-        s3_ok = s3_md5 in (sec["S3"]["stock_md5"], sec["S3"]["patched_md5"])
-        print(f"\n[OK] Reassembled 18 MiB NOR backup: {full_path}")
-        print(f"     SHA-256: {sha256(full_blob)}")
-        print(f"     Sector S1 (0x00200000) MD5: {s1_md5} ({'MATCH' if s1_ok else 'UNEXPECTED'})")
-        print(f"     Sector S2 (0x00517000) MD5: {s2_md5} ({'MATCH' if s2_ok else 'UNEXPECTED'})")
-        print(f"     Sector S3 (0x01039000) MD5: {s3_md5} ({'MATCH' if s3_ok else 'UNEXPECTED'})")
-        print(f"\nNext (optional): free camera /log space with:")
-        print(f'  python tools/a1_manager.py clean-nor-backup --verified-dir "{out_dir}"')
-    else:
-        print(f"[WARN] Downloaded {fetched} files to {out_dir}, but 18 x 1 MiB parts are incomplete.")
+    if not all(p.is_file() and p.stat().st_size == NOR_PART_SIZE for p in parts):
+        print(f"[ERROR] Incomplete NOR backup in {out_dir}. Stop before installation or cleanup.", file=sys.stderr)
         return 2
+    full_path = out_dir / "nor_full_18m.bin"
+    with full_path.open("xb") as output:
+        for part in parts:
+            output.write(part.read_bytes())
+    try:
+        _verify_nor_backup(full_path, manifest)
+    except (ValueError, OSError) as exc:
+        print(f"[ERROR] NOR backup verification failed: {exc}\n"
+              f"Stop before installation or cleanup. Files preserved in {out_dir}", file=sys.stderr)
+        return 2
+    print(f"\n[OK] Verified 18 MiB NOR backup: {full_path}")
+    print("\nNext (optional): free camera /log space with:")
+    print(f'  python tools/a1_manager.py clean-nor-backup --verified-dir "{out_dir}"')
     return 0
 
 
 def cmd_clean_nor_backup(verified_dir: Path) -> int:
     full_file = verified_dir / "nor_full_18m.bin"
-    if not full_file.is_file() or full_file.stat().st_size != 18 * 1024 * 1024:
-        raise RuntimeError(
-            f"Refusing to delete camera NOR backup: valid 18 MiB file not found at {full_file}"
-        )
+    image, log = _verify_nor_backup(full_file, load_manifest())
     paths = set(NOR_BKP_FILES.values())
     removed = 0
     with transport.live_camera() as cam:
         cf = transport.CameraFiles(cam, readable=paths, deletable=paths)
         cf.preflight_ilce1_400()
-        for name, rpath in NOR_BKP_FILES.items():
-            if cf.delete_path(rpath):
-                removed += 1
+        log_path = NOR_BKP_FILES["backup.log"]
+        if cf.read(log_path) != log:
+            raise RuntimeError("Camera backup.log differs from the verified copy. Nothing was deleted.")
+        # Keep the log until last so an interrupted cleanup can be retried.
+        for name, part in _nor_parts(image):
+            removed += int(cf.delete_exact(NOR_BKP_FILES[name], sha256(part)))
+        for name in NOR_BKP_SAMPLES:
+            sample = verified_dir / name
+            if sample.is_file():
+                removed += int(cf.delete_exact(NOR_BKP_FILES[name], sha256(sample.read_bytes())))
+        removed += int(cf.delete_exact(log_path, sha256(log)))
     print(f"[OK] Removed {removed} temporary NOR backup files from camera /log/a1_nor_backup/.")
     return 0
 
@@ -741,7 +792,9 @@ def interactive_menu() -> int:
             elif choice == "4":
                 cmd_backup_nor()
             elif choice == "5":
-                cmd_fetch_nor_backup()
+                result = cmd_fetch_nor_backup()
+                if result:
+                    return result
             elif choice == "6":
                 cmd_install_stage1(auto_confirm=False)
             elif choice == "7":
@@ -776,6 +829,8 @@ def interactive_menu() -> int:
             print(f"[INFO] {exc}")
         except Exception as exc:
             print(f"\n[ERROR] {exc}")
+            if choice in ("4", "5"):
+                return 1
 
 
 def build_parser() -> argparse.ArgumentParser:

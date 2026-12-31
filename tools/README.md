@@ -26,8 +26,8 @@ pip install -r requirements.txt
 | `python tools/a1_manager.py usb-check` | 列出已连接的索尼 USB 设备及当前模式 | 否 |
 | `python tools/a1_manager.py status` | 只读巡检机身身份、Stage 1 状态、加载器状态与上次启动日志 | 否 |
 | `python tools/a1_manager.py backup-nor` | 启动机内只读 18 MiB CP NOR 备份任务 | 否 |
-| `python tools/a1_manager.py fetch-nor-backup` | 拉回 18 MiB NOR 备份到 `backups/` 并校验 3 扇区 MD5 | 否 |
-| `python tools/a1_manager.py clean-nor-backup --verified-dir <目录>` | 本地确认完整后清理相机 `/log/a1_nor_backup/` 临时备份 | 否 |
+| `python tools/a1_manager.py fetch-nor-backup` | 下载 18 MiB NOR 备份，核对完成标记、18 个分片和 3 个扇区。失败时返回非零退出码并保留文件 | 否 |
+| `python tools/a1_manager.py clean-nor-backup --verified-dir <目录>` | 复核本地镜像与 `backup.log`，核对机内日志后按文件校验值清理机内临时备份 | 否 |
 | `python tools/a1_manager.py install-stage1` | **第 1 步**：刷入 3 扇区 Stage 1 CP UIPC v4 底座 | **是 (NOR)** |
 | `python tools/a1_manager.py verify-stage1` | 拉取 Stage 1 日志并执行只读 DMA + 5 探针实时 UIPC 验证 | 否 |
 | `python tools/a1_manager.py install-loader` | **第 2a 步**：放置 `/usr/tool/libefence.so` 并恢复 `/usr` 只读 | **是 (`/usr`)** |
