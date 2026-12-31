@@ -16,6 +16,7 @@
 #endif
 #include "unified_shared.h"
 #include "unified_fl23.h"
+#include "unified_dcal.h"
 #include "../cp_ai_p1/p1_step3_abi.h"
 
 #define RTLD_DEFAULT ((void *)0)
@@ -1392,7 +1393,7 @@ static volatile u32 g_nr_snap_row_en = 0x3Fu;
 static volatile u64 g_nr_snap_opt_en = 0x007FFFFFu;
 static const    u32 g_nr_speed_vals[2] = { 0u, 2u }; /* 0=标准(192), 1=高精度(256); 极速(1) removed */
 static const    u32 g_nr_row_key[NR_ROWS] = {
-    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21, EXT_MIN, EXT_CLICK, EXT_LOOP, EXT_TIMER, EXT_SEC
+    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21, EXT_MIN, EXT_CLICK, EXT_LOOP, EXT_TIMER, EXT_SEC, EXT_DCAL
 };
 #include "preferences.inc"
 static volatile u32 g_nr_ui_lock     = 0u;
@@ -1420,6 +1421,7 @@ static void nr_v2_refresh_snapshot(void) {
     REL(g_nr_snap_idx[7],burst_choice);
     for(u32 r=8;r<NR_ROWS;r++)REL(g_nr_snap_idx[r],settings_get(g_nr_row_key[r]));
     rmask|=127u<<6;
+    if (udcal_is_available()) rmask |= (1u << 13);
     REL(g_nr_snap_row_en, rmask);
 
     u64 omask = 0u;
@@ -1499,11 +1501,13 @@ static void nr_v2_reset(void) {
         g_nr_install_st = 0;
     }
     ufl23_reset();
+    udcal_reset();
 }
 
 static void nr_v2_detach(void) {
     REL(g_nr_owner_alive, 0u);
     ufl23_detach();
+    udcal_detach();
 }
 
 static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
@@ -1516,6 +1520,7 @@ static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
         if (rc != 0) g_nr_install_st = rc;
     }
     ufl23_owner_tick(now_ns, g_nr_install_st, test_mode);
+    udcal_owner_tick(now_ns, test_mode);
     u32 req = ACQ(g_nr_cmd_seq);
     if (req != g_nr_ack_seq) {
         u32 row = g_nr_cmd_row;
@@ -1526,7 +1531,7 @@ static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
             u32 key = g_nr_row_key[row];
             u32 val = (key == V2_DURATION) ? durations[idx] : (key == V2_SPEED) ? g_nr_speed_vals[idx] : idx;
             ok = settings_set(key, val, cur_subj, now_ns);
-            if(ok)pref_mark(row,now_ns);
+            if (ok && row < 13u) pref_mark(row, now_ns);
             if(ok && key==EXT_CLICK && !test_mode)++a1_sound_menu_seq;
         }
         nr_v2_refresh_snapshot();
