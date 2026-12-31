@@ -126,14 +126,15 @@ def camera_parts_safe():
         return []
 
 
-def camera_media():
-    """The camera's whole-disk storage (its built-in drive and any cards), each as {bsd, size}.
-    Raises EnumerationError if the device tree can't be read."""
-    media = []
-    for part in camera_parts():
-        if part.get("IOObjectClass") == "IOMedia" and part.get("Whole"):
-            media.append({"bsd": part.get("BSD Name"), "size": part.get("Size")})
-    return media
+def camera_storage_state():
+    """Whether the Sony camera is visible in the IORegistry, plus its whole-disk storage.
+    Returns (visible, media) with media a list of {bsd, size}. Raises EnumerationError if the
+    device tree can't be read at all."""
+    parts = camera_parts()
+    visible = any(part.get("idVendor") == transport.SONY_VID for part in parts)
+    media = [{"bsd": part.get("BSD Name"), "size": part.get("Size")}
+             for part in parts if part.get("IOObjectClass") == "IOMedia" and part.get("Whole")]
+    return visible, media
 
 
 def mount_points():
@@ -162,8 +163,11 @@ def classify_camera_storage():
     A drive is the built-in PMHOME only if it is BOTH small (<= PMHOME_MAX_BYTES) AND either
     named PMHOME or not currently mounted (so there is no name to check) -- never by name alone.
     Everything else, and anything that can't be positively identified, is treated as a memory
-    card. Raises EnumerationError if the drive list can't be read, so the caller stops."""
-    media = camera_media()      # raises on failure -> caller fails safe
+    card. Raises EnumerationError if the drive list can't be read or the camera isn't visible,
+    so the caller stops when the state can't be confidently determined."""
+    visible, media = camera_storage_state()   # raises on failure -> caller fails safe
+    if not visible:
+        raise EnumerationError("the camera is not visible in the IORegistry")
     mounts = mount_points()     # raises on failure -> caller fails safe
     cards, builtin = [], []
     for m in media:
@@ -180,13 +184,33 @@ def classify_camera_storage():
     return cards, builtin
 
 
-def wait_for_drives(limit=6):
-    """Give macOS a moment to enumerate the camera's drives, so a card isn't missed by racing."""
+def settle_camera_storage(limit=12):
+    """Wait until the camera is visible AND its storage enumeration has settled (two identical
+    reads a second apart), so a card isn't missed because it was still enumerating. Raises
+    EnumerationError if a confident reading can't be had in time -- an empty device tree, a
+    camera that never appears, or a drive list that keeps changing."""
+    signature = object()
+    stable = 0
     start = time.monotonic()
     while time.monotonic() - start < limit:
-        if camera_parts_safe():   # the device tree has populated
-            return
+        try:
+            visible, media = camera_storage_state()
+        except EnumerationError:
+            visible, media = False, []
+        if visible:
+            current = tuple(sorted((m.get("bsd") or "") for m in media))
+            if current == signature:
+                stable += 1
+                if stable >= 2:
+                    return
+            else:
+                signature, stable = current, 1
+        else:
+            signature, stable = object(), 0  # an unseen camera is never a confident read
         time.sleep(1)
+    raise EnumerationError(
+        "couldn't confirm the camera's storage state (the camera wasn't clearly visible, or its "
+        "drive list kept changing)")
 
 
 def close_camera_volumes():
@@ -228,8 +252,13 @@ def still_there(dev):
 
 
 def take_from_macos(dev):
-    time.sleep(2)  # let macOS finish setting the camera up before taking it over
-    wait_for_drives()
+    time.sleep(2)  # let macOS begin setting the camera up before we read its storage
+    try:
+        settle_camera_storage()
+    except EnumerationError as exc:
+        raise RuntimeError(
+            f"Couldn't confirm what's attached to the camera ({exc}). For safety I'm stopping "
+            "here. Make sure both cards are out, then try again.") from exc
     close_camera_volumes()
     if not still_there(dev):
         raise RuntimeError("The camera was still reconnecting. Wait 10 seconds, then try again.")
@@ -515,9 +544,10 @@ _original_fetch_nor_backup = a1_manager.cmd_fetch_nor_backup
 
 @functools.wraps(_original_fetch_nor_backup)
 def _fetch_nor_backup_checked(*args, **kwargs):
-    """The project's backup-verify prints UNEXPECTED for a sector that doesn't match known
-    firmware but still returns success, so the menu would let you go on to the installer. Here an
-    UNEXPECTED sector becomes a hard stop (non-zero return), whatever the original returned."""
+    """Backup-verify can print UNEXPECTED for a sector that doesn't match known firmware. The
+    project returns a non-zero exit code for that upstream (Abyjon/Sony-A1-Plugin 0363de8); this
+    keeps a Mac-side hard stop and a clear message as well, so an UNEXPECTED sector never reaches
+    the installer even when run against an older core."""
     with _capturing_stdout() as buf:
         rc = _original_fetch_nor_backup(*args, **kwargs)
     if "UNEXPECTED" in buf.getvalue():

@@ -64,7 +64,8 @@ camera() {   # talks to the camera, so it needs administrator rights
 safe_step() {   # steps that never write to the firmware
   next="$1"; shift
   camera "$@"
-  case $? in
+  rc=$?
+  case $rc in
     0) echo; echo "$next" ;;
     $WENT_BACK) ;;
     *) echo
@@ -72,9 +73,24 @@ safe_step() {   # steps that never write to the firmware
        echo "nothing there has changed. Unplug the camera, wait 5 seconds, plug it back in"
        echo "and try once more. If it fails again, copy this whole window and ask for help." ;;
   esac
+  return $rc
 }
 
 installer() {
+  # Do not open the firmware installer unless a NOR backup has been verified this session.
+  if [ "$backup_state" = failed ]; then
+    echo
+    echo "The last backup check (option 4) FAILED, so the installer stays closed."
+    echo "Run option 3, cold-boot, then option 4 again and make sure all 3 sectors say MATCH."
+    return
+  fi
+  if [ "$backup_state" != ok ]; then
+    echo
+    echo "No verified NOR backup yet this session, so the installer stays closed."
+    echo "First run option 3 (start backup), cold-boot, then option 4 (download) and confirm"
+    echo "all 3 sectors say MATCH. Then this will open."
+    return
+  fi
   echo
   echo "STOP AND READ: this menu can rewrite the camera's firmware (its steps 6 and 16)."
   echo " - Back up first (options 3 and 4) and only go on if all 3 sectors say MATCH."
@@ -109,6 +125,7 @@ copy_card() {
   fi
 }
 
+backup_state=   # "", "ok" or "failed": set by options 3/4; gates the installer (option 5)
 while true; do
   echo
   echo "=== Sony A1 plugin: Mac launcher ==="
@@ -123,8 +140,10 @@ while true; do
   case "$c" in
     1) check_mac ;;
     2) safe_step "Both install steps should say STOCK on an untouched camera." status ;;
-    3) safe_step "Now wait a full minute, unplug USB, take the battery out and put it back in, turn the camera on, plug it in again, then choose 4." backup-nor ;;
-    4) safe_step "All 3 sectors must say MATCH above. If any says UNEXPECTED, stop." fetch-nor-backup ;;
+    3) safe_step "Now wait a full minute, unplug USB, take the battery out and put it back in, turn the camera on, plug it in again, then choose 4." backup-nor
+       case $? in 0) backup_state= ;; esac ;;   # a new backup must be re-verified before the installer
+    4) safe_step "All 3 sectors must say MATCH above. If any says UNEXPECTED, stop." fetch-nor-backup
+       case $? in 0) backup_state=ok ;; "$WENT_BACK") ;; *) backup_state=failed ;; esac ;;
     5) installer ;;
     6) copy_card ;;
     q|Q) exit 0 ;;

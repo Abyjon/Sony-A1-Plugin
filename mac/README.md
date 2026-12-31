@@ -50,3 +50,12 @@ the same official flow runs on macOS.
 - If the NOR backup verification reports any sector as `UNEXPECTED`, the backup step stops
   with a non-zero result and tells you not to continue — the camera may not be a stock
   ILCE-1 4.00, or the read was corrupted. Don't install until a backup verifies clean.
+
+## Tests
+Offline regression tests (no camera or USB), in the same spirit as `tools/test_repo.py`:
+
+    python -B mac/test_a1_mac.py
+
+They stub `ioreg`/`mount`/`diskutil` and the clock and cover card vs. built-in-drive
+detection, the fail-safe behaviour when enumeration can't be trusted, the storage-settle
+wait, and the backup `UNEXPECTED` hard stop.
