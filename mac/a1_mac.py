@@ -22,6 +22,7 @@ the file hashes, the flash steps and the "YES" confirmations are the project's.
 import contextlib
 import ctypes
 import functools
+import io
 import platform
 import plistlib
 import re
@@ -75,14 +76,34 @@ def is_mac():
 
 # --- 1 to 3: get the camera from macOS while it is in Mass Storage mode ------
 
-def camera_parts():
-    """Everything macOS has attached to a Sony camera (empty if that can't be read)."""
+class EnumerationError(RuntimeError):
+    """macOS could not be asked what is attached to the camera, so the answer is unknown."""
+
+
+PMHOME_MAX_BYTES = 1 * 1024 ** 3  # the built-in drive is tiny; real memory cards are many GiB.
+# Used to corroborate the PMHOME name so it is never identified by name alone: a card named
+# "PMHOME" is far larger than this and is still treated as a card, and a drive whose size can't
+# be read is treated as a card too.
+
+
+def _ioreg_tree():
     try:
-        tree = plistlib.loads(subprocess.run(
-            ["/usr/sbin/ioreg", "-a", "-l", "-r", "-c", "IOUSBHostDevice"],
-            capture_output=True, timeout=20).stdout)
-    except Exception:
-        return []
+        res = subprocess.run(["/usr/sbin/ioreg", "-a", "-l", "-r", "-c", "IOUSBHostDevice"],
+                             capture_output=True, timeout=20)
+    except Exception as exc:
+        raise EnumerationError(f"could not run ioreg: {exc}") from exc
+    if res.returncode != 0 or not res.stdout:
+        raise EnumerationError("ioreg returned no data")
+    try:
+        return plistlib.loads(res.stdout)
+    except Exception as exc:
+        raise EnumerationError(f"could not parse ioreg output: {exc}") from exc
+
+
+def camera_parts():
+    """Every IORegistry node under a Sony camera. Raises EnumerationError if the tree can't be
+    read, so safety-critical callers stop instead of assuming nothing is attached."""
+    tree = _ioreg_tree()
     parts = []
 
     def walk(node, in_camera):
@@ -97,60 +118,108 @@ def camera_parts():
     return parts
 
 
-def camera_volumes():
-    """Folders where macOS has a drive inside a Sony camera open: memory cards, and PMHOME."""
-    disks = {part.get("BSD Name") for part in camera_parts()} - {None}
+def camera_parts_safe():
+    """camera_parts() but [] if the tree can't be read — for non-safety-critical hints only."""
     try:
-        mounts = subprocess.run(["/sbin/mount"], capture_output=True, text=True, timeout=20).stdout
-    except Exception:
-        return []  # could not check; the launcher has already asked for the cards to be out
-    found = []
-    for line in mounts.splitlines():
-        device, _, rest = line.partition(" on ")
-        if device.replace("/dev/", "", 1) in disks:
-            found.append(rest.rpartition(" (")[0])
+        return camera_parts()
+    except EnumerationError:
+        return []
+
+
+def camera_media():
+    """The camera's whole-disk storage (its built-in drive and any cards), each as {bsd, size}.
+    Raises EnumerationError if the device tree can't be read."""
+    media = []
+    for part in camera_parts():
+        if part.get("IOObjectClass") == "IOMedia" and part.get("Whole"):
+            media.append({"bsd": part.get("BSD Name"), "size": part.get("Size")})
+    return media
+
+
+def mount_points():
+    """Map each BSD disk name to where it is mounted. Raises EnumerationError if mount can't be read."""
+    try:
+        res = subprocess.run(["/sbin/mount"], capture_output=True, text=True, timeout=20)
+    except Exception as exc:
+        raise EnumerationError(f"could not run mount: {exc}") from exc
+    if res.returncode != 0:
+        raise EnumerationError("mount returned an error")
+    found = {}
+    for line in res.stdout.splitlines():
+        device, sep, rest = line.partition(" on ")
+        if sep:
+            found[device.replace("/dev/", "", 1)] = rest.rpartition(" (")[0]
     return found
 
 
-def wait_for_drives(limit=8):
-    """Let macOS finish opening the drives it found in the camera, so a card can't be missed."""
+def is_pmhome_name(name):
+    return bool(name) and name.split(" ")[0] == BUILT_IN_DRIVE  # "PMHOME", or a "PMHOME 1" dedupe
+
+
+def classify_camera_storage():
+    """Sort the camera's drives into (cards, builtin_mounts).
+
+    A drive is the built-in PMHOME only if it is BOTH small (<= PMHOME_MAX_BYTES) AND either
+    named PMHOME or not currently mounted (so there is no name to check) -- never by name alone.
+    Everything else, and anything that can't be positively identified, is treated as a memory
+    card. Raises EnumerationError if the drive list can't be read, so the caller stops."""
+    media = camera_media()      # raises on failure -> caller fails safe
+    mounts = mount_points()     # raises on failure -> caller fails safe
+    cards, builtin = [], []
+    for m in media:
+        bsd, size = m.get("bsd"), m.get("size")
+        mnt = mounts.get(bsd)
+        name = Path(mnt).name if mnt else None
+        small = isinstance(size, int) and 0 < size <= PMHOME_MAX_BYTES
+        built_in = small and (name is None or is_pmhome_name(name))
+        if built_in:
+            if mnt:
+                builtin.append(mnt)       # mounted built-in drive: close it gently below
+        else:
+            cards.append(mnt or f"an unmounted drive ({bsd or 'unknown'})")
+    return cards, builtin
+
+
+def wait_for_drives(limit=6):
+    """Give macOS a moment to enumerate the camera's drives, so a card isn't missed by racing."""
     start = time.monotonic()
     while time.monotonic() - start < limit:
-        drives = sum(1 for part in camera_parts() if part.get("IOObjectClass") == "IOMedia" and part.get("Whole"))
-        if len(camera_volumes()) >= drives:
+        if camera_parts_safe():   # the device tree has populated
             return
         time.sleep(1)
-
-
-def is_built_in(volume):
-    return Path(volume).name.split(" ")[0] == BUILT_IN_DRIVE
 
 
 def close_camera_volumes():
-    """Refuse if a card is in the camera. Close PMHOME gently: never force it, never eject it."""
+    """Stop if a memory card is in the camera; close the camera's own PMHOME drive gently (never
+    force, never eject). Fails safe: if what's attached can't be determined, it stops rather than
+    assume the camera is clear."""
     for attempt in range(6):
-        volumes = camera_volumes()
-        cards = [v for v in volumes if not is_built_in(v)]
+        try:
+            cards, builtin = classify_camera_storage()
+        except EnumerationError as exc:
+            raise RuntimeError(
+                f"Couldn't check whether a memory card is in the camera ({exc}). For safety I'm "
+                "stopping here. Make sure both cards are out, then try again.") from exc
         if cards:
             raise RuntimeError(
-                f"There is still a memory card in the camera ({', '.join(cards)}). Eject it in "
-                "Finder, turn the camera off, take out both cards, then try again.")
-        if not volumes:
+                "There's a memory card in the camera (" + ", ".join(cards) + "). Turn the camera "
+                "off and take out both cards, then try again. Eject it in Finder first if it's open.")
+        if not builtin:
             return
         if attempt == 0:
             say(f"Closing the camera's own {BUILT_IN_DRIVE} drive (it is not a memory card)...")
-        for volume in volumes:
+        for mnt in builtin:
             with contextlib.suppress(Exception):
-                subprocess.run(["/usr/sbin/diskutil", "unmount", volume], capture_output=True, timeout=60)
+                subprocess.run(["/usr/sbin/diskutil", "unmount", mnt], capture_output=True, timeout=60)
         time.sleep(1)
     raise RuntimeError(
         f"macOS would not close the camera's own {BUILT_IN_DRIVE} drive. Close any window or app "
-        "that is showing it, then try again.")
+        "showing it, then try again.")
 
 
 def storage_driver_attached():
-    """Is macOS still using the camera as a drive?"""
-    return any(re.search("Storage|IOSCSI|IOMedia", part.get("IOObjectClass", "")) for part in camera_parts())
+    """Is macOS still using the camera as a drive? (best-effort; False if it can't be read.)"""
+    return any(re.search("Storage|IOSCSI|IOMedia", part.get("IOObjectClass", "")) for part in camera_parts_safe())
 
 
 def still_there(dev):
@@ -229,7 +298,7 @@ def claim(dev):
 
 def print_details(dev):
     """Technical lines worth sending back if this fails. Returns True if the last try worked."""
-    attached = sorted({part.get("IOObjectClass", "?") for part in camera_parts()})
+    attached = sorted({part.get("IOObjectClass", "?") for part in camera_parts_safe()})
     say("Details to send back with the message below:")
     print("  attached: " + (", ".join(attached) or "nothing listed"), flush=True)
     with contextlib.suppress(Exception):
@@ -414,8 +483,58 @@ def guard(step):
     return run
 
 
+class _Tee:
+    """Write to several streams at once, so output is both shown and captured."""
+    def __init__(self, *streams):
+        self._streams = streams
+
+    def write(self, s):
+        for st in self._streams:
+            st.write(s)
+        return len(s)
+
+    def flush(self):
+        for st in self._streams:
+            with contextlib.suppress(Exception):
+                st.flush()
+
+
+@contextlib.contextmanager
+def _capturing_stdout():
+    buf = io.StringIO()
+    real = sys.stdout
+    sys.stdout = _Tee(real, buf)
+    try:
+        yield buf
+    finally:
+        sys.stdout = real
+
+
+_original_fetch_nor_backup = a1_manager.cmd_fetch_nor_backup
+
+
+@functools.wraps(_original_fetch_nor_backup)
+def _fetch_nor_backup_checked(*args, **kwargs):
+    """The project's backup-verify prints UNEXPECTED for a sector that doesn't match known
+    firmware but still returns success, so the menu would let you go on to the installer. Here an
+    UNEXPECTED sector becomes a hard stop (non-zero return), whatever the original returned."""
+    with _capturing_stdout() as buf:
+        rc = _original_fetch_nor_backup(*args, **kwargs)
+    if "UNEXPECTED" in buf.getvalue():
+        print(
+            "\n[Mac] STOP: the backup does NOT match known stock or patched firmware "
+            "(a sector above reads UNEXPECTED).\n"
+            "      Do NOT run the installer. The camera may not be a stock ILCE-1 4.00, or the\n"
+            "      read was corrupted. Re-run this backup; if it still says UNEXPECTED, don't go\n"
+            "      further and ask for help.",
+            flush=True)
+        return 3
+    return rc
+
+
 a1_manager.cmd_install_stage1 = guard(a1_manager.cmd_install_stage1)
 a1_manager.cmd_restore_stage1 = guard(a1_manager.cmd_restore_stage1)
+a1_manager.cmd_fetch_nor_backup = _fetch_nor_backup_checked
 transport.CameraFiles.command = _command
 UsbBackend.__init__ = _init
 UsbBackend.reset = _reset

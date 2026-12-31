@@ -31,9 +31,11 @@ the same official flow runs on macOS.
    write.
 
 ## What the macOS layer handles (vs. Windows)
-- macOS auto-mounts the camera's built-in **PMHOME** drive (and any inserted card). These
-  are detected and closed gently with `diskutil unmount` (never force-ejected), and a real
-  memory card still blocks the install.
+- macOS auto-mounts the camera's built-in **PMHOME** drive (and any inserted card). The
+  built-in drive is identified by size as well as name (a card named `PMHOME` is still
+  treated as a card) and is closed gently with `diskutil unmount` (never force-ejected). A
+  memory card blocks the install even if it is present but unmounted, and if the drive list
+  can't be read the install stops rather than assume the camera is clear.
 - Claiming the USB interface needs root plus the Removable Volumes permission.
 - Works around the Darwin libusb behaviour where `is_kernel_driver_active` reports the
   tool's own claim, which otherwise triggers a reset mid-session.
@@ -45,3 +47,6 @@ the same official flow runs on macOS.
   off = done, solid = failed.
 - Never remove the battery while the LED blinks. Keep the battery above 50%.
 - Only ever boot with memory cards you prepared yourself.
+- If the NOR backup verification reports any sector as `UNEXPECTED`, the backup step stops
+  with a non-zero result and tells you not to continue — the camera may not be a stock
+  ILCE-1 4.00, or the read was corrupted. Don't install until a backup verifies clean.
