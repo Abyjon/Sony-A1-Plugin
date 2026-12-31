@@ -40,10 +40,12 @@ class RepoIntegrityTests(unittest.TestCase):
         model_names = sorted(manifest["ai_models"].keys())
         self.assertEqual(len(model_names), 19)
 
-        full_zip = ROOT / "release" / "Sony-A1-Plugin-v2.50-full.zip"
-        only_zip = ROOT / "release" / "Sony-A1-Plugin-v2.50-plugin-only.zip"
+        full_zip = ROOT / "release" / "Sony-A1-Plugin-v2.60-full.zip"
+        only_zip = ROOT / "release" / "Sony-A1-Plugin-v2.60-plugin-only.zip"
+        studio_zip = ROOT / "release" / "A1-Click-Studio-v4.zip"
         self.assertTrue(full_zip.is_file())
         self.assertTrue(only_zip.is_file())
+        self.assertTrue(studio_zip.is_file())
 
         with zipfile.ZipFile(full_zip) as zf:
             self.assertIsNone(zf.testzip())
@@ -53,19 +55,31 @@ class RepoIntegrityTests(unittest.TestCase):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
             for name in model_names:
                 self.assertEqual(zf.read(f"A1MODELS/{name}"), (ROOT / "card-files" / "A1MODELS" / name).read_bytes())
-            self.assertIn("V2.50", zf.read("使用说明.txt").decode("utf-8"))
+            self.assertIn("V2.60", zf.read("使用说明.txt").decode("utf-8"))
 
         with zipfile.ZipFile(only_zip) as zf:
             self.assertIsNone(zf.testzip())
             self.assertEqual(sorted(zf.namelist()), ["A1PLUGIN.SHA", "A1PLUGIN.SO", "使用说明.txt"])
             for name in ("A1PLUGIN.SO", "A1PLUGIN.SHA"):
                 self.assertEqual(zf.read(name), (ROOT / "card-files" / name).read_bytes())
-            self.assertIn("V2.50", zf.read("使用说明.txt").decode("utf-8"))
+            self.assertIn("V2.60", zf.read("使用说明.txt").decode("utf-8"))
+
+        with zipfile.ZipFile(studio_zip) as zf:
+            self.assertIsNone(zf.testzip())
+            studio_names = sorted(zf.namelist())
+            self.assertEqual(
+                studio_names,
+                sorted(["A1Click.html", "使用说明.txt", "WAV/A1CLICK.WAV", "WAV/A1CLICK2.WAV", "WAV/A1CLICK3.WAV", "WAV/A1CLICK4.WAV"]),
+            )
+            studio_dir = ROOT / "tools" / "click-studio"
+            for name in studio_names:
+                self.assertEqual(zf.read(name), (studio_dir / name).read_bytes())
 
         sha_lines = (ROOT / "release" / "SHA256SUMS.txt").read_text(encoding="ascii").strip().splitlines()
         expected_lines = [
             hashlib.sha256(full_zip.read_bytes()).hexdigest() + "  " + full_zip.name,
             hashlib.sha256(only_zip.read_bytes()).hexdigest() + "  " + only_zip.name,
+            hashlib.sha256(studio_zip.read_bytes()).hexdigest() + "  " + studio_zip.name,
         ]
         self.assertEqual(sha_lines, expected_lines)
 

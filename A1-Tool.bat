@@ -4,8 +4,8 @@ setlocal
 cd /d "%~dp0"
 
 echo ================================================================
-echo   Sony Alpha 1 [ILCE-1 Gen-1, 4.00] All-in-One Plugin [V2.50]
-echo   Pre-Capture / AI Subject AF / Full-Time DMF / Movie Eye AF
+echo   Sony Alpha 1 [ILCE-1 Gen-1, 4.00] All-in-One Plugin [V2.60]
+echo   Pre-Capture / AI AF / FL2-3 / 3rd-Party Burst / BULB / Sound
 echo ================================================================
 echo.
 

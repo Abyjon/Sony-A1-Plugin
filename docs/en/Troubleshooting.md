@@ -63,7 +63,7 @@ Check in order:
 
 ### Q8. Pre-Capture is enabled, but full-pressing produces no pre-buffered shots
 Verify all 5 conditions:
-1. **Pre-Capture is ON**: First-boot default is `Off` (`0.5s` preset, auto-saved in `A1EX2A/B.CFG`). Confirm a non-`Off` duration is active (or toggled ON with your C key) and `Pre-Cap Trigger` matches how you trigger AF.
+1. **Pre-Capture is ON**: First-boot default is `Off` (`0.5s` preset, auto-saved in `A1EX5A/B.CFG`). Confirm a non-`Off` duration is active (or toggled ON with your C key) and `Pre-Cap Trigger` matches how you trigger AF.
 2. **Drive Mode** is **Continuous** (e.g., `Hi+`), not Single / Self-timer / Bracket.
 3. **Shutter Type** is **Electronic Shutter** (Mechanical is not supported).
 4. **Auto Review** is set to **Off**.
@@ -80,7 +80,12 @@ Verify all 5 conditions:
 - **`Hi-Res` (`256×160`) is only shown for the 6 single-class V6 specialists** (`Bird` / `Human` / `Animal` / `Insect` / `Plane` / `Car`).
 - In `Auto` (default multi-class `A1YOLO2.BIN`, `192×128`), `Camera`, and `Train` modes, `Hi-Res` is automatically hidden. Switch `Subject` to any of the 6 single classes and `Normal / Hi-Res` appears immediately.
 
-### Q12. How do I grab runtime logs when reporting a bug?
+### Q12. Custom electronic shutter sound shows `WAV?` / `WAV!` / `WAV-` or plays no sound
+- **`WAV?`**: File not found. Place `A1CLICK.WAV`..`A1CLICK4.WAV` in the **root directory of the card containing the plugin** (RT934 checks the plugin card first and falls back to the other card only if unreadable); remove any browser `(1)` suffixes.
+- **`WAV!`**: Unsupported format or size. Must be **24 kHz, mono, signed 16-bit PCM WAV**, up to `49,600` samples (~`2.067 s`, `≤ 128 KiB`). Export with `release/A1-Click-Studio-v4.zip` or `tools/click.py`.
+- **`WAV-`**: Camera busy or apply failed; return to idle live view and retry. If `WAV+` appears with no audible click, confirm **Electronic Shutter** and camera **Audio Signals** are enabled, and that the clip does not start with >120 ms of silence.
+
+### Q13. How do I grab runtime logs when reporting a bug?
 Do not pull the battery — connect USB directly and run:
 ```bash
 python tools/a1_manager.py fetch-log

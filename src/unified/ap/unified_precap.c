@@ -37,6 +37,7 @@
 
 #include "precap_abi.h"
 #include "build/unified_blobs.h"
+#include "button.h"
 #include "unified_shared.h"
 #include "unified_fl23.h"
 
@@ -267,17 +268,18 @@ static void cp_movie_bird_restore(void) {
 static const struct precap_site {
     u32 va, original, patched;
 } precap_sites[] = {
+    { A1_BUTTON_SITE, A1_BUTTON_ORIG, A1_BUTTON_PATCH },
     { PRECAP_HOOK_AWB_VA, PRECAP_HOOK_AWB_ORIG_U32, PRECAP_HOOK_AWB_PATCH_U32 },
     { HOOK_LDE_VA, HOOK_LDE_ORIG_U32, PRECAP_HOOK_LDE_PATCH_U32 },
     { HOOK_STAGE_VA, HOOK_STAGE_ORIG_U32, PRECAP_HOOK_STAGE_PATCH_U32 },
 };
 /* CP VA 0x00111300..0x001116FF is the private AWB ledger on the last
  * already mapped data page, outside the unchanged legacy status snapshot. */
-#define PRECAP_V2_DATA_SPAN (PRECAP_DATA_SIZE + 64u * 16u)
+#define PRECAP_V2_DATA_SPAN (PRECAP_DATA_SIZE + 64u * 16u + 192u)
 _Static_assert(PRECAP_CTRL_VA + PRECAP_DATA_SIZE == 0x00111300u &&
-               PRECAP_CTRL_VA + PRECAP_V2_DATA_SPAN == 0x00111700u, "AWB ledger layout");
+               PRECAP_CTRL_VA + PRECAP_V2_DATA_SPAN == A1_BUTTON_CTRL+192u, "AWB and button layout");
 #define PRECAP_SITE_COUNT ((u32)(sizeof(precap_sites) / sizeof(precap_sites[0])))
-_Static_assert(PRECAP_CODE_PAGES == 1u && PRECAP_CODE_BIN_LEN <= 4096u, "V2 Page 0 budget");
+_Static_assert(PRECAP_CODE_PAGES == 1u && PRECAP_CODE_BIN_LEN + sizeof(a1_button) <= 4096u, "V2 Page 0 budget");
 
 static int cp_precap_sites_match(int installed) {
     for (u32 i = 0; i < PRECAP_SITE_COUNT; ++i) {
@@ -848,13 +850,14 @@ static inline int read_af_on_logical(void) {
             rd_prop_u32(PROP_TRACK_PLUS_AF_ON_CTR_RVA) == 1u) ? 1 : 0;
 }
 
+#include "focus.inc"
 static int cp_send_cmd(u32 mode, u32 k, u32 epoch, u32 flags) {
     if (!g_cp_installed) return -1;
     u8 buf[16];
     put_le32(buf + 0u, mode);
     put_le32(buf + 4u, k);
     put_le32(buf + 8u, epoch);
-    put_le32(buf + 12u, flags);
+    put_le32(buf + 12u, a1_focus_flags(mode,flags));
     u32 res = 99u;
     int rc = uipc_send_v4(PRECAP_CMD_VA, buf, 16u, &res);
     return (rc == 0 && res == 0u) ? 0 : -2;
@@ -1008,7 +1011,7 @@ static int cp_engine_install(u32 init_win_ms) {
     memset(hdr, 0, sizeof(hdr));
     put_le32(hdr + 0x00u, PRECAP_MAGIC);
     put_le32(hdr + 0x04u, PRECAP_VERSION);
-    put_le32(hdr + 0x08u, PRECAP_CODE_BIN_LEN);
+    put_le32(hdr + 0x08u, PRECAP_CODE_BIN_LEN + sizeof a1_button);
     put_le32(hdr + 0x0Cu, PRECAP_CODE_PAGES);
     put_le32(hdr + 0x10u, CP_CMD_BYPASS);
     put_le32(hdr + 0x14u, PRECAP_MAX_K);
@@ -1018,9 +1021,10 @@ static int cp_engine_install(u32 init_win_ms) {
     if (uipc_write_buf(PRECAP_CTRL_VA, hdr, 256u) != 0) return -7;
 
     /* 2. Write cp_precap.bin to 0x0010A000 and verify FNV-1a */
-    if (uipc_write_buf(PRECAP_CODE_VA, g_cp_precap_bin, PRECAP_CODE_BIN_LEN) != 0) return -8;
+    if (uipc_write_buf(PRECAP_CODE_VA, g_cp_precap_bin, PRECAP_CODE_BIN_LEN) != 0 ||
+        uipc_write_buf(PRECAP_CODE_VA + PRECAP_CODE_BIN_LEN, a1_button, sizeof a1_button) != 0) return -8;
     if (!read_cp_ro(PRECAP_CODE_VA, g_page, 4096u) ||
-        fnv1a_64(g_page, 4096u) != PRECAP_CODE_PAGE0_FNV64) return -9;
+        fnv1a_64(g_page, 4096u) != A1_PAGE_HASH) return -9;
 
     /* Only Page 0 belongs to this engine. Page 1 always belongs to AI. */
     u32 pte_res = 99u;
@@ -1178,7 +1182,7 @@ static void drain_free_q_unlocked(void) {
     }
 }
 
-static void send_ap_cp_capture(int start) {
+static u32 send_ap_cp_capture(int start) {
     u32 acq = 0u;
     if (g_env.get_acquire_id_ptr) {
         const void *p = g_env.get_acquire_id_ptr();
@@ -1205,6 +1209,7 @@ static void send_ap_cp_capture(int start) {
             lock_rel();
         }
     }
+    return out_st;
 }
 
 static u32 send_ap_cp_bb_out(u32 *out_seq) {
@@ -1886,6 +1891,12 @@ static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_n
     u8 ctrl_snap[256];
     memset(ctrl_snap, 0, sizeof(ctrl_snap));
     (void)read_cp_ro(PRECAP_CTRL_VA, ctrl_snap, 256u);
+    if(g_card_mode && !g_test_mode && (load_le32(ctrl_snap+28)&8u)){
+        u32 v[3]={g_round_epoch,0,0};
+        if(read_cp_ro(0x111780,(u8*)(v+1),8)){
+            lock_acq();log_append(0x7502,v,sizeof v);lock_rel();
+        }
+    }
     u32 cp_state     = load_le32(ctrl_snap + 0x24u);
     u32 cp_evicted   = load_le32(ctrl_snap + 0x44u);
     u32 cp_committed = load_le32(ctrl_snap + 0x48u);
@@ -2056,7 +2067,8 @@ static int read_key_idx(i32 idx);
  * is 100% idempotent with zero side effects on slot[1]. If BOTH shutter stages are released (!s1&&!s2)
  * while the camera is still actively shooting after the plugin used PC(8), automatically pulse
  * send_ap_cp_capture(0) so runaway continuous shooting can NEVER deadlock! */
-static void runaway_pc_watchdog_unlocked(int s1, int s2, u64 t_now) {
+static u32 a1_end_watch;
+__attribute__((used,noinline)) static void runaway_pc_watchdog_unlocked(int s1, int s2, u64 t_now) {
     if (!g_pc_ever_sent) return;
     if (g_state != ST_IDLE && g_state != ST_WAIT_NEUTRAL &&
         g_state != ST_WAIT_CLOSE && g_state != ST_CANCEL_DRAINING) {
@@ -2065,6 +2077,22 @@ static void runaway_pc_watchdog_unlocked(int s1, int s2, u64 t_now) {
         return;
     }
     int idle_now = is_stock_capture_idle();
+    /* Capture status alone is ambiguous in BULB. A nonzero remote state
+       keeps the original, rate-limited stop watchdog alive for our own PC slot. */
+    /* A previous pre-capture does not own a later physical mechanical
+       single shot. Keep the active, drainage and PC(8) retry paths. */
+    if(!a1_end_watch && !g_pc_sent && !g_r_pc_active && !g_r_need_pc_stop &&
+       (g_state==ST_IDLE || g_state==ST_WAIT_NEUTRAL) && g_env.appfw_base &&
+       (rd_prop_u32(PROP_MENU_DRIVE_RVA)==0 || rd_prop_u32(PROP_MENU_DRIVE_RVA)==5) && rd_prop_u32(PROP_SHUTTER_AD_TYPE_RVA)==1 &&
+       rd_prop_u32(PROP_BULB_STATE_RVA)!=5){
+        g_wd_release_ns=0;g_wd_stop_cnt=0;return;
+    }
+    if(a1_end_watch){
+        if(rd_prop_u32(PROP_BULB_STATE_RVA)!=5 || rd_prop_u32(PROP_POWER_OFF_RVA) ||
+           rd_prop_u32(PROP_SUSPENDING_RVA) || rd_prop_u32_idx(PROP_USB_ACTIVE_FN_RVA,0) ||
+           rd_prop_u32_idx(PROP_USB_ACTIVE_FN_RVA,1))a1_end_watch=0;
+        else idle_now=0;
+    }
     if (s1 || s2 || idle_now) {
         g_wd_release_ns = 0ull;
         g_wd_stop_cnt = 0u;
@@ -2114,6 +2142,7 @@ static void runaway_pc_watchdog_unlocked(int s1, int s2, u64 t_now) {
 }
 
 #include "trigger.inc"
+#include "extras.inc"
 static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
     drain_free_q_unlocked();
     if (g_state == ST_DONE) return 1;
@@ -2127,7 +2156,8 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
     lock_rel();
 
     /* V1.68: Runaway PC(8) watchdog runs every tick on all non-recording states */
-    runaway_pc_watchdog_unlocked(any_key, s2, t_now);
+    if (a1_timer_live && a1_timer_poll(s2,t_now)) return 0;
+    if (!a1_timer_live) runaway_pc_watchdog_unlocked(any_key, s2, t_now);
 
     /* Phase B v1.5.1 Suspend-to-RAM survival state (ZERO AP hooks, ZERO HUD hook, ZERO DMM/mmap!).
      * On power-switch ON wake: waits for live-view standby to settle, probes CP (handles BOTH
@@ -2159,7 +2189,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                         l2_0 == PRECAP_L2_PTE0_EXEC && cp_precap_sites_match(1) == 0 &&
                         read_cp_u32(PRECAP_CTRL_VA, &mag) && mag == PRECAP_MAGIC &&
                         read_cp_ro(PRECAP_CODE_VA, g_page, 4096u) &&
-                        fnv1a_64(g_page, 4096u) == PRECAP_CODE_PAGE0_FNV64) {
+                        fnv1a_64(g_page, 4096u) == A1_PAGE_HASH) {
                         /* Case A: CP preserved in DRAM across mem suspend -> verify UIPC live! */
                         g_cp_installed = 1u;
                         if (cp_movie_bird_apply() >= 0) g_cp_mb_unlocked = 1u;
@@ -2175,9 +2205,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                         /* Case B: CP cold-reloaded from NOR during suspend -> cleanly reinstall! */
                         g_cp_installed = 0u;
                         g_cp_fault_latched = 0u;
-                        if((attached||actual) && same30(RMAP,0x11841f) && same30(RS,0xaf03b5f0) && same30(RD11,0x61faf5a9) && same30(RA16,0x8b04f85d)){
-                            attached=actual=attempted=consumed=bound14=ready_count=0;
-                        } else if(attached)fail30(45);
+                        wave_cold_reset(); reload30();
                         int irc = cp_engine_install(g_target_win_ms);
                         if (irc == 0) {
                             ok = 1;
@@ -2202,6 +2230,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                         (void)ap_movie_bird_sync_cp_unlocked();
                     }
                     (void)uhud_install_hook();
+                    a1_after_wake();
                     uai_resume_from_suspend();
                     ufl23_resume_from_suspend();
                     lock_acq();
@@ -2253,6 +2282,10 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                 lock_rel();
             }
         }
+        if (pexit || usb_now) {
+            hf_half_at=0;
+            if(self_due)self_end_wait(8);
+        }
         if (pexit != 0u) {
             if (g_survive_suspend) {
                 enter_suspend_pause_unlocked(pexit);
@@ -2261,6 +2294,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             finalize_and_uninstall(pexit);
             return 1;
         }
+        if (usb_now && a1_armed)a1_disarm();
         if (usb_now && g_usb_seen_unplugged) {
             if (g_card_mode) {
                 /* V1.52 card-load mode: keep USB normal for photo transfer; NEVER uninstall!
@@ -2301,6 +2335,8 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                            !usb_now) ? 1 : 0;
             int sh_now = (rd_prop_u32(PROP_STILL_SHOOT_STAT_RVA) != 0u) ? 1 : 0;
             u32 cur_subj = rd_prop_u32(PROP_SUBJ_DET_RVA);
+            if(g_card_mode && !g_test_mode && !usb_now && g_env.appfw_base &&
+               a1_feature_tick(any_key,s2,c_key,lv_menu,sh_now,rej,t_now))return 0;
             poll30(!!any_key | (!!s2<<1),rej,t_now);
             umenu_poll(any_key, s2, c_key, lv_menu, sh_now, cur_subj, t_now, g_test_mode);
             if(r30_block_pre()){g_s1_hold_active=0;g_s1_clean_ticks=0;return 0;}
@@ -2365,6 +2401,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             log_append(REC_ROUND_START, &rs, (u32)sizeof(rs));
             lock_rel();
 
+            a1_af_snapshot(0,half,af,s2);
             /* Mute half-press shutter audio if audible */
             u32 sil = rd_prop_u32(PROP_SILENT_MODE_RVA);
             u32 sig = rd_prop_u32(PROP_AUDIO_SIG_RVA);
@@ -2435,6 +2472,12 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
     }
 
     if (g_state == ST_ROLLING) {
+        if(g_card_mode && !g_test_mode && t_now>=g_r_start_ns){
+            u64 dt=t_now-g_r_start_ns;
+            if(a1_af_phase<3 && (s2 || !s1))a1_af_snapshot(3,half,af,s2);
+            else if(a1_af_phase<2 && dt>=800000000ull)a1_af_snapshot(2,half,af,s2);
+            else if(!a1_af_phase && dt>=200000000ull)a1_af_snapshot(1,half,af,s2);
+        }
         maybe_refill_capid_unlocked(0);
         /* V1.69: Immediately abort & stop PC(8) if power-off/suspend or USB replug arrives
          * while user is still holding S1 half-pressed — never linger in ST_ROLLING! */
@@ -2842,6 +2885,7 @@ u32 uprecap_get_win_ms(void)  { return g_target_win_ms; }
 u32 uprecap_next_win_ms(u32 cur) { return next_win_ms(cur); }
 int uprecap_is_card_mode(void) { return (int)g_card_mode; }
 int uprecap_is_busy(void) {
+    if(__atomic_load_n(&a1_timer_live,__ATOMIC_ACQUIRE))return 1;
     return (g_state == ST_ROLLING || g_state == ST_COMMITTING ||
             g_state == ST_WAIT_CLOSE || g_state == ST_CANCEL_DRAINING ||
             g_state == ST_SUSPENDED) ? 1 : 0;

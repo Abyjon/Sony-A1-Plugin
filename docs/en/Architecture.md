@@ -6,19 +6,19 @@ This project uses a **3-layer decoupled architecture** that minimizes persistent
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  Layer 3 · Memory Card All-in-One Plugin (A1PLUGIN.SO 1,037 KB, RAM)    │
+│  Layer 3 · Memory Card All-in-One Plugin (A1PLUGIN.SO 712 KB, RAM)      │
 │    • AP (AArch64 / im.elf): Pre-Capture state machine (3-way trigger +  │
-│      34-language HUD banner), native menu GOT bridge (8 rows auto-saved │
-│      to A1EX2A/B.CFG), NEON-accelerated multi-model AI & rotation,      │
-│      Spot/Zone 2x L0 ROI, Experimental RT Assist, FL2/FL3 34-language   │
-│      UI/Fn/playback/dual Bank 2 icon views & wake hardening, R21        │
-│      3rd-party 30fps lifecycle, Movie Eye AF, Suspend-to-RAM survival   │
+│      34-language HUD banner), native menu GOT bridge (13 rows saved to  │
+│      A1EX5A/B.CFG), NEON multi-model AI & rotation, Spot/Zone 2x L0     │
+│      ROI, RT Assist, FL2/FL3 34-language UI/Fn/playback & dual Bank 2   │
+│      icon views, R21 all-format 3rd-party burst, BULB timer (2–900 s),  │
+│      custom electronic shutter sound, burst-group loop, Movie Eye AF    │
 │    • CP (ARM32 Thumb-2, 5 RAM-only pages):                              │
-│      - Page 0 (0x0010A000, 3,976 B): 30 fps Pre-Capture + AWB fix       │
+│      - Page 0 (0x0010A000, 3,976+116 B): Pre-Capture + AWB + BULB stub  │
 │      - Page 1 (0x0010B000, 4,096 B): AI injection & tracking (11 hooks) │
-│      - Page 2 (0x00113000, 3,610 B): H10 re-anchor + Full-Time DMF      │
+│      - Page 2 (0x00113000, 3,610+284 B): H10 + Full-Time DMF + focus    │
 │      - Page 3 (0x00114000, 1,156 B): FL2 / FL3 Photo & Movie color      │
-│      - Page 4 (0x00118000, 3,936 B): R21 3rd-party 30fps (@bblabu123)   │
+│      - Page 4 (0x00118000, 4,096 B): R21 all-format burst (@bblabu123)  │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │ Verified via SHA-256 on cold boot
 ┌───────────────────────────────────▼─────────────────────────────────────┐
@@ -75,14 +75,15 @@ Sony α1 pairs an **AP (Cortex-A35 Linux, AArch64)** with a **CP (Cortex-A9 RTOS
 
 ---
 
-## 3. V2.50 All-in-One Plugin (`A1PLUGIN.SO` + `A1MODELS/`)
+## 3. V2.60 All-in-One Plugin (`A1PLUGIN.SO` + `A1MODELS/`)
 
 - **Zero flash writes**: Runs entirely in volatile RAM, loading five isolated CP code pages via Stage 1 UIPC v4:
-  - **`CP Page 0` (`0x0010A000`, `3,976 B`)**: 30 fps all-format Pre-Capture ring engine (`RAW / RAW+JPG / RAW+HEIF / JPG / HEIF`, 3-way trigger, and first-kept-frame Shutter AWB Lock fix).
+  - **`CP Page 0` (`0x0010A000`, `3,976 B` + tail `button.bin` `116 B`)**: 30 fps all-format Pre-Capture ring engine (3-way trigger + Shutter AWB Lock fix) plus the BULB timer physical shutter-edge stub at `0x003CFC80`.
   - **`CP Page 1` (`0x0010B000`, `4,096 B`)**: AI subject bbox/point injection, live-view capture, and Real-Time Tracking coordination.
-  - **`CP Page 2` (`0x00113000`, `3,610 B`)**: `H10` native STAPLE re-anchor + `AF-S / AF-C` Full-Time DMF (including `FD4` 30-tick anti-bump deadzone and `H10` yield).
-  - **`CP Page 3` (`0x00114000..0x00117FFF`, `1,156 B`)**: Native `FL2` / `FL3` Creative Look color & EXIF engine (AP handles 34 languages, dual landscape/portrait Bank 2 read-only icon views, wake `Fn` recovery, and dual-slot `A1FL23A/B.CFG` persistence; zero `/usr` writes).
-  - **`CP Page 4` (`0x00118000` + control block `0x00119000`, `3,936 B`)**: R21 3rd-party lens AF-C 30 fps engine (contributed by [@bblabu123](https://github.com/bblabu123), 3 targeted scheduling hooks preserving real lens protocol and hardware deadlines, zero overlap with Page 3).
-- **RAM-only Native Menu GOT Bridge**: After read-only dictionary and instruction-fingerprint verification, redirects GOT pointers to embed the 8-row / 28-option `Extension` menu inside Sony's native `Setup` tree (zero `.text` / `.uxc` writes; auto-persists to `A1EX2A/B.CFG`; cold-booting without the card restores stock menus automatically).
+  - **`CP Page 2` (`0x00113000`, `3,610 B` + tail `focus.bin` `284 B`)**: `H10` native STAPLE re-anchor, `AF-S / AF-C` Full-Time DMF (`FD4` 30-tick anti-bump deadzone), plus the `focus.S` stub at `0x009D3110` preserving `AF-ON` ownership during Pre-Capture and coordinating 2s self-timer BULB.
+  - **`CP Page 3` (`0x00114000..0x00117FFF`, `1,156 B`)**: Native `FL2` / `FL3` Creative Look color & EXIF engine (34 languages, dual landscape/portrait Bank 2 read-only icon views, wake recovery, and dual-slot `A1FL23A/B.CFG` persistence; zero `/usr` writes).
+  - **`CP Page 4` (`0x00118000` + control block `0x00119000`, `4,096 B`)**: R21 3rd-party lens burst unlock engine (contributed by [@bblabu123](https://github.com/bblabu123), preserving real lens protocol and hardware deadlines, expanded to all 5 still formats with wake recovery).
+- **AP-side additions**: In-camera 2–900 s BULB timer, 4-slot custom electronic shutter sound (full single-shot playback, ~31 ms burst attack, 20/30 fps trailing tail attempt, plugin-card-first lookup), and burst-group playback loop.
+- **RAM-only Native Menu GOT Bridge**: After read-only dictionary and instruction-fingerprint verification, redirects GOT pointers to embed the 13-row / 113-option `Extension` menu inside Sony's native `Setup` tree (zero `.text` / `.uxc` writes; auto-persists to `A1EX5A/B.CFG`; cold-booting without the card restores stock menus automatically).
 - **Suspend-to-RAM & USB Yield**: Hooks power-off and USB connection events to cleanly unhook and zero all CP pages in reverse order before suspend, then automatically reinstalls and restores state on wake or USB unplug.
 - **Movie Eye AF**: Keeps Sony's native Human/Animal/Bird subject-detection state synchronized in RAM across Movie standby, recording, and sleep/wake cycles.

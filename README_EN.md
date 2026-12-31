@@ -1,8 +1,8 @@
-# Sony α1 (ILCE-1) Plugin · V2.50
+# Sony α1 (ILCE-1) Plugin · V2.60
 
 [中文文档](README.md) · [Install Guide](docs/en/Install-Guide.md) · [Usage Guide](docs/en/Usage-Guide.md) · [Uninstall & Restore](docs/en/Uninstall-Guide.md) · [Troubleshooting](docs/en/Troubleshooting.md) · [Architecture](docs/en/Architecture.md) · [☕ Support (Ko-fi)](#support)
 
-An all-in-one RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1, official firmware 4.00)**, bringing 3rd-party lens AF-C 30 fps unlock, native FL2 / FL3 Creative Looks, 30 fps all-format Pre-Capture, on-camera AI Subject Recognition, AF-S / AF-C Full-Time DMF, Movie Animal/Bird Eye AF, and a native `MENU → Setup → Extension` menu — with card auto-loading, Suspend-to-RAM survival, normal USB transfer, and 100% reversible stock 4.00 restore.
+A RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1, official firmware 4.00)**, adding 30 fps Pre-Capture, on-camera AI Subject Recognition, native FL2 / FL3 Creative Looks, 3rd-party lens burst unlock, an in-camera BULB timer (2–900 s), custom electronic shutter sounds, burst-group playback loop, AF-S / AF-C Full-Time DMF, Movie Animal/Bird Eye AF, and a native `MENU → Setup → Extension` menu — with card auto-loading, Suspend-to-RAM survival, normal USB transfer, and stock 4.00 restore tools.
 
 > **⚠️ Compatibility & Disclaimer**
 > - **Strictly for Sony ILCE-1 (Gen-1) Official Firmware 4.00 ONLY.** Not compatible with α1 II (ILCE-1M2), other Sony models, or other firmware versions. Every USB tool verifies the camera's exact `DeviceInfo.xml` SHA-256 before performing any operation and aborts on mismatch.
@@ -13,41 +13,60 @@ An all-in-one RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 
 
 ## ✨ Key Features
 
-### 1. 3rd-Party Lens AF-C 30 fps Unlock
-New in V2.50, integrating the **R21** 3rd-party burst engine contributed by [@bblabu123](https://github.com/bblabu123) (relocated to `CP Page 4 @ 0x00118000` + control block `0x00119000` for zero overlap with `FL2/FL3`):
-- **Lifts the 15/20 fps scheduling cap without spoofing lens protocol**: Preserves native 3rd-party sync protocol and downstream hardware timing deadlines; active under **Compressed RAW + Electronic Shutter + `Hi+` + `AF-C`**.
-- **Dedicated manual toggle (`3rd-party 30fps`, default `On`)**: Switching it `Off` immediately stops requests and blocks automatic re-activation across lens swaps, focus mode changes, and sleep/wake cycles. *(Actual fps and AF tracking still depend on the specific lens hardware and camera timing.)*
+### 1. 3rd-Party Lens Burst Unlock (All 5 Still Formats)
+Integrates the **R21** 3rd-party burst engine contributed by [@bblabu123](https://github.com/bblabu123) (`CP Page 4 @ 0x00118000` + control block `0x00119000`), expanded in V2.60 to all 5 still image formats with sleep/wake recovery:
+- **No lens protocol spoofing**: Preserves real 3rd-party sync communication and downstream hardware timing deadlines under **Electronic Shutter + `Hi+` + `AF-C`** — targeting up to **30 fps** for JPEG / HEIF / Compressed RAW, and up to **20 fps** for Lossless Compressed RAW (L/M/S) and Uncompressed RAW.
+- **Dedicated manual toggle (`3rd-party Burst Unlock`, default `On`)**: Switching it `Off` immediately stops requests and stays disabled across lens swaps, focus mode changes, and sleep/wake cycles. *(Actual burst fps and AF tracking still depend on the lens motor, settings, buffer, and memory card.)*
 
-### 2. Native `FL2` / `FL3` Creative Looks
+### 2. In-Camera BULB Timer (2–900 s)
+New in V2.60 — uses the camera's own shutter button (no custom C button occupied):
+- **Active conditions**: **M mode + Mechanical Shutter + Single or Self-Timer Single + BULB**, enabled via `BULB Timer`, `BULB Minutes` (`00..15`), and `BULB Seconds` (`00..59`; valid range `2..900 s`, default preset `900 s` on a fresh card).
+- **Operation**: Full-press to start timed exposure with a bottom-left countdown (`B mm:ss`); full-press again anytime to end early. Supports 2s self-timer single shot (keeps short focus hold in DMF; starts directly in MF).
+
+### 3. Custom Electronic Shutter Sound (4 Slots)
+New in V2.60 — select `Original` or one of 4 WAV slots (`A1CLICK.WAV` / `A1CLICK2.WAV` / `A1CLICK3.WAV` / `A1CLICK4.WAV`, default `Original`) under `Shutter Sound`:
+- **Audio format**: Mono, 24 kHz, signed 16-bit PCM WAV up to `49,600` samples (~`2.067 s`, file limit `128 KiB`). Single shot plays full length; continuous bursts use the ~`31 ms` attack, and 20/30 fps electronic bursts (including `Hi+`) try to append the remaining tail on shutter release.
+- **Dual-card lookup**: Checks the root directory of the card that loaded the plugin first, falling back to the other card only if the file cannot be opened (or Slot B → Slot A if the boot-drive record is unavailable).
+- **Audio prep tools**: Includes the offline browser studio at [`tools/click-studio/A1Click.html`](tools/click-studio/A1Click.html) (also packaged in **`release/A1-Click-Studio-v4.zip`** with 4 sample WAVs; no Python needed) and the CLI converter [`tools/click.py`](tools/click.py).
+
+### 4. Loop in Group (Playback)
+New in V2.60 — **`Loop in Group`** (default `On`) at the bottom of `Extension`: wraps first ↔ last on single-step navigation inside expanded burst groups.
+
+### 5. Native `FL2` / `FL3` Creative Looks
 Integrates directly into Sony's native **`MENU → Exposure/Color → Color/Tone → Creative Look`**, **`Fn` quick menu**, and **standby dials** (`VV2 ↔ FL ↔ FL2 ↔ FL3 ↔ IN`, preserving all 10 stock looks and 6 custom slots):
-- **Photo & Movie support**: Full 8-parameter independent tuning, proper RAW/JPEG Creative Look EXIF (`FL2 / 22`, `FL3 / 23`), and playback look badges.
-- **Multi-language & orientation support**: Opens all 34 ILCE-1 4.00 system languages with portrait short-name fallbacks and dual landscape/portrait icon views.
-- **Hardened wake & persistence**: Fixes post-wake `Fn` fallback to plain `FL`, single fade readback retry, and save-before-card-read failures; persists to `A1FL23A.CFG` / `A1FL23B.CFG` on the card root.
+- **Photo & Movie support**: Independent 8-parameter tuning, proper RAW/JPEG Creative Look EXIF (`FL2 / 22`, `FL3 / 23`), and playback look badges.
+- **Multi-language & orientation support**: Supports all 34 ILCE-1 4.00 system languages with portrait short-name fallbacks and dual landscape/portrait icon views.
+- **Persistence**: Saves settings to `A1FL23A.CFG` / `A1FL23B.CFG` on the card root (keep them when upgrading).
 
-### 3. Native Camera Menu
-All 8 core settings (28 options) live directly inside Sony's native **`MENU → Setup → Extension`** menu (Group `13 Extension`, right below `12 Setup Option`) and **automatically persist to `A1EX2A.CFG` / `A1EX2B.CFG` on the card root** across battery-pull cold boots (return to live view, release buttons, and wait a few seconds for card write completion). Simplified Chinese, full Japanese, and clean readable English fallback for all other languages are supported:
+### 6. Native Camera Menu (13 Rows / 113 Options)
+All 13 settings live inside Sony's native **`MENU → Setup → Extension`** menu (Group `13 Extension`, below `12 Setup Option`) and **auto-save to `A1EX5A.CFG` / `A1EX5B.CFG` on the card root** across battery-pull cold boots (automatically migrating older `A1EX2A/B.CFG` settings on upgrade). Simplified Chinese, Japanese, and readable English fallback are supported:
 
 ![ILCE-1 4.00 Setup → Extension in QEMU (English)](images/menu-extension-en.png)
 
-*ILCE-1 4.00 Setup → Extension preview (V2.50 expands to 8 rows / 28 options including `Pre-Cap Trigger` and `3rd-party 30fps`).*
+*Early native menu preview (V2.60 displays all 13 rows below in order).*
 
-- **Pre-Capture** (`Off` / `0.1s` / `0.3s` / `0.5s` / `0.7s` / `1.0s`, first-boot default: `Off` with `0.5s` preset; auto-saved)
+- **Pre-Capture** (`Off` / `0.1s` / `0.3s` / `0.5s` / `0.7s` / `1.0s`, default `Off` with `0.5s` preset)
 - **Pre-Cap Trigger** (`Half-press` / `AF-On Button` / `Both`, default `Both` — set camera `AF w/ Shutter = Off` when using `AF-On Button` only)
-- **Subject AI** (`Off` / `On`, default `On` when `A1MODELS/` is on card)
-- **Subject** (`Auto` / `Camera` / `Bird` / `Human` / `Animal` / `Insect` / `Plane` / `Car` / `Train`, default `Auto` once `A1YOLO2.BIN` loads)
-- **AI Speed** (`Normal` / `Hi-Res` — `Hi-Res` 256×160 is enabled on the 6 single-class V6 specialists)
+- **Subject AI** (`Off` / `On`, default `On` when `A1MODELS/` is present)
+- **Subject** (`Auto` / `Camera` / `Bird` / `Human` / `Animal` / `Insect` / `Plane` / `Car` / `Train`, default `Auto`)
+- **AI Speed** (`Normal` / `Hi-Res` — `Hi-Res` 256×160 appears on the 6 single-class V6 specialists)
 - **RT Assist** (`Native` / `Experimental`, default `Experimental`)
-- **Full-Time DMF** (`Off` / `On`, default `On`, works independently even when AI is Off)
-- **3rd-party 30fps** (`Off` / `On`, first-boot default `On` — controls the R21 3rd-party AF-C 30 fps unlock)
+- **Full-Time DMF** (`Off` / `On`, default `On`)
+- **3rd-party Burst Unlock** (`Off` / `On`, default `On` — all 5 still formats + wake recovery)
+- **BULB Timer** (`Off` / `On`, default `Off`)
+- **BULB Minutes** (`00 min` .. `15 min`, default `15 min`)
+- **BULB Seconds** (`00 s` .. `59 s`, default `00 s`; valid total `2–900 s`)
+- **Shutter Sound** (`Original` / `A1CLICK.WAV` / `A1CLICK2.WAV` / `A1CLICK3.WAV` / `A1CLICK4.WAV`, default `Original`)
+- **Loop in Group** (`Off` / `On`, default `On`)
 
-### 4. Native 30 fps Still Pre-Capture
+### 7. 30 fps Still Pre-Capture
 - **Half-press or logical `AF-ON` to roll buffer, full-press to commit, release to cancel with zero card writes.**
-- **3-way trigger mode (`Pre-Cap Trigger`)**: Choose `Half-press`, `AF-On Button`, or `Both` (default), following α1 II behavior and respecting Sony's `AF w/ Shutter` setting.
-- **Shutter AWB Lock fix**: Fixes the purple cast / zero-WB metadata issue (#5) when `Shutter AWB Lock` (Half-Press or Continuous) is active and Pre-Capture drops frame 0 before development.
+- **3-way trigger mode (`Pre-Cap Trigger`)**: Choose `Half-press`, `AF-On Button`, or `Both` (default); preserves `AF-ON` focus ownership when `AF w/ Shutter = Off`.
+- **Shutter AWB Lock fix**: Fixes the purple cast / zero-WB metadata issue (#5) when `Shutter AWB Lock` is active and Pre-Capture discards frame 0 before development.
 - **All 5 formats**: `RAW`, `RAW+JPEG`, `RAW+HEIF`, `JPEG`, `HEIF`.
-- **One-button C-key toggle & localized HUD banner**: The first unassigned custom button in **`C3 → C1 → C2 → C4`** order toggles Pre-Capture ON/OFF with a left-aligned localized status banner (33 languages + English fallback) and persists the choice.
+- **One-button C-key toggle & localized HUD banner**: The first unassigned custom button in **`C3 → C1 → C2 → C4`** order toggles Pre-Capture ON/OFF with a left-aligned localized status banner (33 languages + English fallback) and saves the choice.
 
-### 5. On-Camera AI Subject Recognition
+### 8. On-Camera AI Subject Recognition
 - **Bit-exact NEON engine speedup**: Hand-tuned reverse-packed NEON convolution, sparse scan, and lossless NEON nearest-neighbor sampler cut real-camera Cortex-A35 median inference time by **`36%–40%`** (`~66.9 ms / ~15 Hz` median, `45.95 ms / 21.8 Hz` peak) with zero changes to model weights or outputs.
 - **19 compact core models (`card-files/A1MODELS/`, 18.25 MiB total, identical to V2.00)**: Multi-class `Auto` (`A1YOLO2.BIN`) plus 6 dedicated V6 specialists (`Bird`, `Human`, `Animal`, `Insect`, `Plane`, `Car`) with local `L0` eye/head refinement.
 - **Portrait & Camera Rotation (`0° / 90° / 180° / 270°`)**: Reads hardware display orientation unconditionally, runs lossless 1:1 sliding-window rotation inference, un-rotates coordinates transparently to sensor space, and adapts `480×640` portrait HUD drawing.
@@ -75,14 +94,14 @@ All models run on the custom 3-thread Cortex-A35 NEON INT8 engine:
 - **`*_L0_V6.BIN` (6 files · `45 KB` each)**: Ultra-compact **14-layer INT8 local part/eye refiners** (`12.46 MMAC`, `96×96` crop from `L0`) refining head/eye (`Bird`/`Human`/`Animal`), head (`Insect`), nose/cockpit (`Plane`), or windshield/front (`Car`).
 - **`*_L0_FAST7.BIN` (6 files · `195 KB` each)**: Fast **16-layer INT8 single-window local verifiers** (`15.11 MMAC`, `96×96` crop around the previous box, center head without DFL/eye output), an order of magnitude lighter than full-frame detection for post-lock verification and distant-subject re-checks.
 
-### 6. AF-S / AF-C Full-Time DMF
-- **AF-C**: Turning the focus ring immediately clears the green box and pauses AF without fighting the motor, then resumes AF automatically `~0.50 s` after stopping.
-- **AF-S**: Works both idle and after focus lock (clears green box and holds manual focus with zero pull-back until S1 release).
-- **Anti-bump entry deadzone**: Masks subtle `< 30 tick` (`~15°`) accidental touches before downstream AF handlers react, then gives zero-deadzone `±1` micro-stepping once engaged.
+### 9. AF-S / AF-C Full-Time DMF
+- **AF-C**: Turning the focus ring clears the green box and pauses AF, then resumes AF `~0.50 s` after stopping.
+- **AF-S**: Works both idle and after focus lock (clears green box and holds manual focus until S1 release).
+- **Anti-bump entry deadzone**: Masks subtle `< 30 tick` (`~15°`) accidental touches before downstream AF handlers react, then gives direct `±1` stepping once engaged.
 
-### 7. Movie Animal / Bird Eye AF & Card Auto-Load
+### 10. Movie Animal / Bird Eye AF & Card Auto-Load
 - Unlocks Movie Animal and Bird Eye AF directly in Sony's native `Face/Eye Subject` menu.
-- **Upgrade without re-flashing**: Users who already installed Stage 1 + Card Auto-Loader (`v1.00–v2.10`) only need to update the memory card (`install-card`, or `--plugin-only` if upgrading from `v2.00 / v2.10`) and perform one battery-pull cold boot.
+- **Upgrade without re-flashing**: Users who already installed Stage 1 + Card Auto-Loader (`v1.00–v2.50`) only need to update the memory card (`install-card`, or `--plugin-only` if upgrading from `v2.00–v2.50`) and perform one battery-pull cold boot.
 
 ---
 
@@ -119,7 +138,7 @@ python tools/a1_manager.py install-loader
 python tools/a1_manager.py enable-loader
 # -> Battery-pull cold boot with a blank card to verify fail-safe bypass
 
-# Step 3: Copy & verify V2.50 plugin + all 19 AI models onto your card (replace E: with your drive)
+# Step 3: Copy & verify V2.60 plugin + all 19 AI models onto your card (replace E: with your drive)
 python tools/a1_manager.py install-card E:/
 # (Or add --plugin-only to copy only A1PLUGIN.SO + A1PLUGIN.SHA)
 # -> Eject card, insert into camera, battery-pull cold boot -> Done!
@@ -144,7 +163,7 @@ python tools/a1_manager.py status
 <summary>Click to expand · Copy-pasteable AI Agent install prompt</summary>
 
 ````markdown
-Help me install **Sony-A1-Plugin V2.50** (3rd-Party 30fps, FL2/FL3 Creative Looks, 30 fps Pre-Capture, Faster AI Subject Recognition, Full-Time DMF & Movie Animal/Bird Eye AF) onto my **stock Sony Alpha 1 (ILCE-1 Gen-1, Official Firmware 4.00)** using:
+Help me install **Sony-A1-Plugin V2.60** (Pre-Capture, AI Subject Recognition, FL2/FL3 Creative Looks, 3rd-Party Burst Unlock, In-Camera BULB Timer, Custom Electronic Shutter Sound, Burst-Group Loop, Full-Time DMF & Movie Animal/Bird Eye AF) onto my **stock Sony Alpha 1 (ILCE-1 Gen-1, Official Firmware 4.00)** using:
 https://github.com/Abyjon/Sony-A1-Plugin
 
 Act as my step-by-step guided installer and strictly follow these safety rules:
@@ -174,7 +193,7 @@ Start with Stage 0 now.
 
 ## ☕ Support This Project
 
-If this project brought new life to your original Sony α1, you are welcome to tip the author a coffee to support ongoing research and maintenance:
+If you find this project useful on your original Sony α1, voluntary tips are welcome to support ongoing research and maintenance:
 
 - **International (PayPal / Card via Ko-fi)**:
 
@@ -191,4 +210,4 @@ If this project brought new life to your original Sony α1, you are welcome to t
 
 ## 📄 License & Credits
 
-Licensed under **[GNU GPL v3.0](LICENSE)**. Special thanks to **[@bblabu123](https://github.com/bblabu123)** for contributing the R21 3rd-party lens AF-C 30 fps engine, and to **[Pilot](https://github.com/Himpq/Pilot)** ([@Himpq](https://github.com/Himpq), GPL-3.0) from which the UIPC v4 CP patching protocol originates. See [NOTICE.md](NOTICE.md) for disclaimers and third-party attributions (`Sony-PMCA-RE`, `pyusb`, `libusb`, `Zig`).
+Licensed under **[GNU GPL v3.0](LICENSE)**. Thanks to **[@bblabu123](https://github.com/bblabu123)** for contributing the R21 3rd-party burst engine, **[Pilot](https://github.com/Himpq/Pilot)** ([@Himpq](https://github.com/Himpq), GPL-3.0) for the UIPC v4 CP patching protocol, and **[Dragoonegg/Sony-A1-Shutter-Sound](https://github.com/Dragoonegg/Sony-A1-Shutter-Sound)** for sound API reference documentation. See [NOTICE.md](NOTICE.md) for disclaimers and third-party attributions (`Sony-PMCA-RE`, `pyusb`, `libusb`, `Zig`).

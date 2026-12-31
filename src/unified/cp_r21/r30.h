@@ -38,7 +38,7 @@ static int neutral30(void){
  int usb;u32 power;
  return
    no_conflict30() && !read_key_idx(g_env.idx_s1)&&!read_key_idx(g_env.idx_s2)&&!read_af_on_logical()&&
-   !(check_standby_guards(&usb,&power)&~1u) && rd_prop_u32(PROP_STILL_FMT_RVA)==0 &&
+   !(check_standby_guards(&usb,&power)&~1u) && rd_prop_u32(PROP_STILL_FMT_RVA)<=4u &&
    (rd_prop_u32(PROP_SHUTTER_AD_TYPE_RVA)==2||
    (!rd_prop_u32(PROP_SHUTTER_AD_TYPE_RVA)&&rd_prop_u32(PROP_SHUTTER_TYPE_RVA)==1));
 }
@@ -68,27 +68,7 @@ static u32 mounted14(void){
  u32 v=(u32)id[0]|((u32)id[1]<<8);
  return v==65535?0:v;
 }
-__attribute__((noinline,used)) static int install30(void){
- u32 n=1;
- if(!neutral30()||verify_cp_identity_and_stage1(0,0,0)!=0)return 1;
- survey30();
- if(!page30(0x90b000,0x4e3cf534b2f9e43bull)||!page30(0x97c000,0x8ce7ad570db0bcf8ull)||!page30(0x90d000,0xb8690a53afe18ec3ull)||!page30(0x91b000,0xf0c72b62e0ab763aull))return 2;
- if(!same30(PRECAP_CMD_VA,0)||(!same30(PRECAP_CTRL_VA+36,0)&&!same30(PRECAP_CTRL_VA+36,3))||!same30(PRECAP_CTRL_VA+52,0))return 14;
- if(!same30(RS,0xaf03b5f0)||!same30(RMAP,0x11841f)||!compatible30())return 3;
- frames6(11);
- if(!read_cp_ro(0x113000,g_page,P1S3_H10_BIN_LEN)||fnv1a_64(g_page,P1S3_H10_BIN_LEN)!=P1S3_H10_BIN_FNV64||
-    !count_nonzero_range(RCODE,4096,&n)||n||!count_nonzero_range(RV,4096,&n)||n)return 4;
- u32 a[4]={RTAG,0,0,0};
- if(!neutral30()||uipc_write_buf(RV,(const u8*)a,sizeof a)||!same30(RV,RTAG)||!same30(RV+4,0))return 5;
- if(!neutral30()||uipc_write_buf(RCODE,burst12,sizeof burst12)||!page30(RCODE,R12_HASH))return 6;
- if(!neutral30()||!swap30(RMAP,0x11841f,0x11863e)||!page30(RCODE,R12_HASH))return 7;
- if(!neutral30()||!swap30(RD11,0x61faf5a9,R11_BRANCH))return 16;
- if(!neutral30()||!swap30(RA16,0x8b04f85d,R16_BRANCH))return 18;
- if(!neutral30()||!swap30(RS,0xaf03b5f0,R6_BRANCH))return 8;
- if(!identity30()||!same30(RV+4,0))return 9;
- attached=1;
- return 0;
-}
+#include "resume30.inc"
 static void fail30(u32 x){
  bad=x;request=qualified=ready_count=0;note30(9,x);flush_log();
 }
@@ -138,6 +118,10 @@ static void finish12(void){
 }
 int r30_request(u32 v){
  if(!r30_allow(v))return 0;
+ if(!v && delayed30){
+    note30(21,delayed30);
+    ready_count=delayed30=0;
+ }
  if(v==request)return 1;
  if(!v&&actual){finish12();if(actual)return 0;}
  selected_lens14=0;request=v;temporary13=0;ready_count=0;quiet=active=closing=0;
@@ -162,7 +146,7 @@ static void standby13(u32 mask){
  if(actual)finish12();
 }
 __attribute__((noinline,used)) static void poll30(u32 key,u32 rej,u64 now){
- if(bad)return;
+ if(bad||delayed30>=R30_LIMIT)return;
  if(!request){
     if(!r30_selected() || key || (rej&~1u) || !r30_allow(1))return;
     if(!r30_request(1))return;
@@ -174,7 +158,7 @@ __attribute__((noinline,used)) static void poll30(u32 key,u32 rej,u64 now){
  u32 mask=rej&((1u<<1)|(1u<<2)|(1u<<5)|(1u<<9)|(1u<<11));
  if(!no_conflict30()||(rej&(1u<<15))){pause30();return;}
  if(rd_prop_u32(PROP_SYSTEM_MODE_RVA)==3u)mask|=1u<<16;
- if(rd_prop_u32(PROP_STILL_FMT_RVA)!=0)mask|=1u<<17;
+ if(rd_prop_u32(PROP_STILL_FMT_RVA)>4u)mask|=1u<<17;
  if(!(sad==2||(!sad&&rd_prop_u32(PROP_SHUTTER_TYPE_RVA)==1)))mask|=1u<<18;
  if(!same30(0x1470b94,3))mask|=1u<<19;
  if(mask){standby13(mask);return;}
@@ -191,6 +175,7 @@ __attribute__((noinline,used)) static void poll30(u32 key,u32 rej,u64 now){
        attempted=1;int rc=install30();
        if(rc==14){standby13(1u<<20);return;}
        if(rc==15){selected_lens14=0;standby13(1u<<21);return;}
+       if(continuing30(rc))return;
        if(rc){fail30(rc);return;}
        note30(7,sizeof burst12);
     }
@@ -227,4 +212,18 @@ __attribute__((noinline,used)) static void recheck30(void){
     u32 prev=request;
     pause30();
     if(prev && !bad && !actual)request=1;
+}
+
+/* Pre-capture is being reinstalled on the cold CP path. Do not reuse
+   progress in a different CP lifetime. Keep any hard fault latched. */
+__attribute__((noinline,used)) static void reload30(void){
+    if(attached||actual||prepared30){
+        if(!same30(RMAP,0x11841f)||!same30(RS,0xaf03b5f0)||
+           !same30(RD11,0x61faf5a9)||!same30(RA16,0x8b04f85d)){
+            fail30(45);
+            return;
+        }
+        attached=actual=attempted=consumed=bound14=0;
+    }
+    selected_lens14=qualified=prepared30=delayed30=ready_count=0;
 }

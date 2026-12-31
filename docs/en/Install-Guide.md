@@ -2,7 +2,7 @@
 
 [Home](../../README_EN.md) · [中文版](../Install-Guide.md) · [Usage Guide](Usage-Guide.md) · [Uninstall & Restore](Uninstall-Guide.md) · [Troubleshooting](Troubleshooting.md)
 
-This guide walks you step by step from a **pure stock Sony α1 (ILCE-1 Gen-1, Official Firmware 4.00)** to a working V2.50 installation.
+This guide walks you step by step from a **pure stock Sony α1 (ILCE-1 Gen-1, Official Firmware 4.00)** to a working V2.60 installation.
 
 > **Estimated time**: ~10–15 minutes. One-time camera setup — future plugin updates only require replacing files on the memory card (and syncing `A1MODELS/` if needed).
 
@@ -135,7 +135,7 @@ Confirm `VERDICT=STEP4_BOOTIN_3P_ENABLED`.
 
 ---
 
-## Step 3: Copy V2.50 Plugin & AI Models to Your Card
+## Step 3: Copy V2.60 Plugin & AI Models to Your Card
 
 Insert your memory card into a PC card reader (assuming drive `E:`) and choose either method:
 
@@ -143,12 +143,12 @@ Insert your memory card into a PC card reader (assuming drive `E:`) and choose e
   ```bash
   python tools/a1_manager.py install-card E:/
   ```
-  *(If you already have V2.00/V2.10 `A1MODELS/` on the card, or do not need on-camera AI Subject Recognition, add `--plugin-only` to update only `A1PLUGIN.SO` and `A1PLUGIN.SHA`. Keep any existing `A1FL23A/B.CFG` or `A1EX2A/B.CFG` files on the card root to preserve your settings.)*
-- **Method B (Manual Copy)**: Copy **`A1PLUGIN.SO`**, **`A1PLUGIN.SHA`**, and **`A1MODELS/`** from [`card-files/`](../../card-files/) (or from `release/Sony-A1-Plugin-v2.50-full.zip`) directly into the **root directory** of your memory card (alongside `DCIM`; do not edit `.SHA` in Notepad):
+  *(If you already have V2.00–V2.50 `A1MODELS/` on the card, or do not need on-camera AI Subject Recognition, add `--plugin-only` to update only `A1PLUGIN.SO` and `A1PLUGIN.SHA`. Keep any existing `A1FL23A/B.CFG`, `A1EX2A/B.CFG`, or `A1EX5A/B.CFG` files on the card root to preserve your settings.)*
+- **Method B (Manual Copy)**: Copy **`A1PLUGIN.SO`**, **`A1PLUGIN.SHA`**, and **`A1MODELS/`** from [`card-files/`](../../card-files/) (or from `release/Sony-A1-Plugin-v2.60-full.zip`) directly into the **root directory** of your memory card (alongside `DCIM`; do not edit `.SHA` in Notepad):
   ```text
   Memory Card Root/
   ├── DCIM/
-  ├── A1PLUGIN.SO      (1,037,144 bytes)
+  ├── A1PLUGIN.SO      (712,712 bytes)
   ├── A1PLUGIN.SHA     (65 bytes, Unix LF)
   └── A1MODELS/        (19 core .BIN models, 18.25 MiB total)
   ```
@@ -158,4 +158,4 @@ Insert your memory card into a PC card reader (assuming drive `E:`) and choose e
 1. **Safely eject** the card from your PC.
 2. With the camera powered off, insert the card (Slot 1 or Slot 2; putting the plugin on only one card is recommended).
 3. **Remove and reinsert the battery (cold boot)** and power on without USB connected.
-4. Open `MENU → Setup → Extension` to verify all 8 native rows appear, then continue to the **[Usage Guide](Usage-Guide.md)**!
+4. Open `MENU → Setup → Extension` to verify all 13 native rows appear, then continue to the **[Usage Guide](Usage-Guide.md)**.

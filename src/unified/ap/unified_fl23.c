@@ -1203,6 +1203,8 @@ static fl_vtab_m0_fn g_orig_dt_step_p = 0;
 static fl_vtab_m0_fn g_orig_dt_step_m = 0;
 static fl_vtab_m0_fn g_orig_dt_reset  = 0;
 
+#include "present.inc"
+#include "self_view.inc"
 static u32 fl_active_alias_uid(void) {
     u32 uid = fl_get();
     return (uid == 17u || uid == 18u) ? uid : 0u;
@@ -1231,11 +1233,16 @@ static int fl_detail_step(void *self, int delta) {
     u32 field = f - 1u;
     u32 t = fl_ensure_open_ticket(FL_MENU);
     if (!t) return 1; /* block stock write even if busy/locked! */
+    restore_draft_levels();
     int32_t vals[8];
     u32 star = 0u;
     if (fl_detail_read(&g_fl_ui, uid, vals, &star)) {
-        if(fl_input(t, FL_DETAIL, field, (int)vals[field] + delta))
-            note_edit(t,uid,1u<<field);
+        int value=(int)vals[field]+delta;
+        int ok=fl_input(t,FL_DETAIL,field,value);
+        if(ok)note_edit(t,uid,1u<<field);
+        if(ok)capture_levels(uid,field);
+        look_change(uid,field,value,ok);
+        if(ok && !g_test_mode)(void)refresh_field(self);
         __atomic_fetch_add(&g_fl_detail_hits, 1u, __ATOMIC_RELAXED);
     }
     return 1; /* handled: suppress Sony stock 0x1e68864 / 0x223eb64! */
@@ -1279,7 +1286,11 @@ static u32 fl_hook_dt_reset(void *self) {
     if (fl_active_alias_uid()) {
         u32 t = fl_ensure_open_ticket(FL_MENU);
         if (t) {
-            if(fl_input(t, FL_RESET, 0u, 0))note_edit(t,g_fl_ui.draft.selected,255);
+            int ok=fl_input(t,FL_RESET,0,0);
+            if(ok)note_edit(t,g_fl_ui.draft.selected,255);
+            if(ok)capture_levels(g_fl_ui.draft.selected,255);
+            look_change(g_fl_ui.draft.selected,255,0,ok);
+            if(ok && !g_test_mode)(void)refresh_field(self);
             __atomic_fetch_add(&g_fl_detail_hits, 1u, __ATOMIC_RELAXED);
         }
         return 1u; /* suppress Sony 0x22e8334 reset of stock FL! */
@@ -1299,6 +1310,7 @@ static u32 fl_hook_dt_enter(void *self) {
             fl_fault(1,rc,g_fl_native.get_stock(),dest);
             /* Owner handles ambiguous state only after returning to idle. */
         }
+        look_sync();
         return 1u; /* suppress Sony stock confirm write to ordinary FL / Custom 2 */
     }
     return g_orig_dt_enter ? g_orig_dt_enter(self) : 1u;
@@ -1306,8 +1318,11 @@ static u32 fl_hook_dt_enter(void *self) {
 
 static u32 fl_hook_dt_menu(void *self, void *arg1) {
     if (g_fl_ui.opened && g_fl_ui.ticket) {
-        (void)fl_input(g_fl_ui.ticket, FL_BACK, 0u, 0);
+        u32 id=g_fl_ui.draft.selected;
+        if((id!=17 && id!=18) || !(__atomic_load_n(pending_levels+id-17,__ATOMIC_ACQUIRE)&255u))
+            (void)fl_input(g_fl_ui.ticket, FL_BACK, 0u, 0);
     }
+    look_sync();
     return g_orig_dt_menu ? g_orig_dt_menu(self, arg1) : 1u;
 }
 
@@ -1515,11 +1530,11 @@ static int fl_try_publish_ui(void) {
         return 0;
     }
 
-    /* 1. Verify dictionary counts strictly match post-RT842 (1346 / 5168 / 5168) */
+    /* 1. Verify dictionary counts strictly match post-RT842 (1351 / 5253 / 5253) */
     FlStdMap *m_set = (FlStdMap *)(g_appfw_base + FL_RVA_DICT_SETTING);
     FlStdMap *m_opt = (FlStdMap *)(g_appfw_base + FL_RVA_DICT_OPT);
     FlStdMap *m_par = (FlStdMap *)(g_appfw_base + FL_RVA_DICT_PARENT);
-    if (m_set->count != 1346u || m_opt->count != 5168u || m_par->count != 5168u) { g_fl_ui_step = 5u; return 0; }
+    if (m_set->count != 1351u || m_opt->count != 5253u || m_par->count != 5253u) { g_fl_ui_step = 5u; return 0; }
 
     /* 2. Verify private keys 1481 / 5201 / 5202 / 5203 are free */
     if (fl_rb_find(m_set, FL_OWNER) || fl_rb_find(m_opt, FL_X2) ||
@@ -1578,9 +1593,9 @@ static int fl_try_publish_ui(void) {
 
     /* 8. Publish complete 14-step reversible FlBindings (UXC + 4 OSD + dictionaries) */
     FlMount m = {
-        .settings = 1346u,
-        .options  = 5168u,
-        .parents  = 5168u,
+        .settings = 1351u,
+        .options  = 5253u,
+        .parents  = 5253u,
         .verified = 1u,
         .language = lang,
         .portrait = fl_cur_portrait(),
@@ -1610,7 +1625,7 @@ static int fl_try_publish_ui(void) {
 
     fl_dial_bind(&g_dial,fl_in_dial_scene);
     __atomic_store_n(&g_fl_ui_published, 1u, __ATOMIC_RELEASE);
-    if(!g_test_mode)(void)pb_install();
+    if(!g_test_mode){(void)look_install();(void)self_install();(void)pb_install();}
     g_fl_ui_step = 100u;
     g_fl_diag_dirty = 1u;
     return 1;
@@ -1618,6 +1633,8 @@ static int fl_try_publish_ui(void) {
 
 static void fl_try_unpublish_ui(void) {
     if (!__atomic_load_n(&g_fl_ui_published, __ATOMIC_ACQUIRE)) return;
+    self_drop();
+    look_drop();
     pb_drop();
     int rc = fl_unpublish(&g_fl_bindings, &g_fl_registry);
     if(rc==FL_OK)image_release();
@@ -1733,7 +1750,147 @@ static int fl_rejoin(u32 flags,u32 dest){
     return FL_OK;
 }
 #include "restore.h"
-#include "choice.h"
+/* RT907, adapter for the published parent and its aliases. This owns no
+ * alternate settings. The ordinary UI ticket remains the cancellation key. */
+static u32 menu_locks(void){
+    return (fl_cb_locked()!=0) | ((u32)(fl_cb_fl_locked()!=0)<<1);
+}
+static void clear_choice(u32 why){
+    if(!choice.ticket)return;
+    choice.ticket=0;
+    if(why){++action.dropped;action.reason=why;}
+    g_fl_diag_dirty=1;
+}
+static void note_wait(u32 locks,u32 flags){
+    if(!choice.waiting){
+        choice.waiting=1;choice.since=elapsed_ms;
+        ++action.held;g_fl_diag_dirty=1;
+    }
+    action.locks|=locks;action.flags|=flags;
+}
+static u32 menu_route(u32 uid,u32 key,u32 by_id){
+    FlUi *a=&g_fl_ui;
+    if(!g_fl_ui_published || g_fl_suspended || g_fl_failed_closed ||
+       !a->ready || (!g_wake_pending && !g_fl_cp_installed) || g_fl_bridge.queue.closed ||
+       __atomic_exchange_n(&routing,1u,__ATOMIC_ACQUIRE))return 0;
+    if(fn_page(fn_scene())){
+        if(uid==5)++resume_log.ordinary;
+        if(uid==17 || uid==18){
+            if(by_id)++resume_log.by_key;else ++resume_log.by_value;
+        }
+        resume_log.last_key=key;g_fl_diag_dirty=1;
+    }
+    if(g_wake_pending){
+        u32 queued=wake_queue(uid);
+        __atomic_store_n(&routing,0u,__ATOMIC_RELEASE);
+        return queued;
+    }
+    u32 result=0;
+    clear_choice(1);
+    retry.uid=0;
+    if(uid!=17 && uid!=18){
+        result=by_id?fl_select(key):fl_set(uid);
+        goto done;
+    }
+    u32 mode=fl_cur_movie(),flags=fl_compute_flags(),raw=fl_cb_get_stock();
+    u32 locks=menu_locks();
+    ++action.calls;action.uid=uid;action.ticket=0;action.reason=0;
+    action.scene=__atomic_load_n((const volatile u32 *)(g_appfw_base+FL_RVA_SCENE_ID),__ATOMIC_ACQUIRE);
+    action.flags=flags|a->flags;action.locks=locks;g_fl_diag_dirty=1;
+    if(raw>=16 || a->flags || (flags&~FL_BURST) || a->opened==FL_RESTORE)goto done;
+    u32 wait=locks || flags;
+    if(wait){
+        /* No physical change, UIPC or card operation while locked. fl_input
+         * can still cancel this ticket on back, half, mode or abort. */
+        if(!a->opened && !fl_begin(a,FL_FN))goto done;
+        if(!fl_pick(a,a->ticket,uid))goto done;
+        g_fl_native.picked=a->ticket;
+        fl_icon_state(&g_fl_view,uid);
+    }else if(!(by_id?fl_select(key):fl_set(uid)))goto done;
+    if(!a->opened || a->draft.selected!=uid)goto done;
+    choice.uid=uid;choice.mode=mode;choice.epoch=a->epoch;choice.raw=wait?raw:5;
+    choice.waiting=choice.at_idle=0;choice.unbound=wait;
+    action.ticket=a->ticket;
+    if(wait)note_wait(locks,flags);
+    __atomic_store_n(&choice.ticket,a->ticket,__ATOMIC_RELEASE);
+    result=1;
+done:
+    if(result){restore_draft_levels();look_sync();}
+    if(!result && (uid==17 || uid==18)){
+        ++action.dropped;action.reason=2;
+        if(a->opened && !a->flags)fl_discard_preview();
+    }
+    __atomic_store_n(&routing,0u,__ATOMIC_RELEASE);
+    return result;
+}
+static u32 fl_menu_select(u32 key){return menu_route(fl_uid(key),key,1);}
+static u32 fl_menu_set(u32 uid){return menu_route(uid,uid,0);}
+/* Only the hidden owner (1481) reduces both film rows to 5. A scalar echo
+ * here cannot override an explicit logical pick on this same Fn ticket.
+ * Real FL (451/1930) and a new ticket always keep their normal semantics. */
+static u32 fl_anchor_set(u32 uid){
+    FlUi *a=&g_fl_ui;
+    if(uid==5 && g_fl_ui_published && !g_fl_suspended && !g_fl_failed_closed &&
+       a->ready && a->opened && fn_page(fn_scene()) &&
+       (a->draft.selected==17 || a->draft.selected==18)){
+        u32 t=__atomic_load_n(&choice.ticket,__ATOMIC_ACQUIRE);
+        if(g_wake_pending?wake_matches():
+           (t && t==a->ticket && choice.uid==a->draft.selected && fn_page(action.scene) &&
+            !choice.at_idle && a->epoch==choice.epoch && fl_cur_movie()==choice.mode &&
+            fl_cb_get_stock()==choice.raw)){
+            ++resume_log.alias_echo;g_fl_diag_dirty=1;return 1;
+        }
+    }
+    return fl_menu_set(uid);
+}
+
+/* Called on the normal owner, before fl_status can discard a valid draft.
+ * An explicit cancellation clears opened. Never recreate a cancelled ticket.
+ * A transient capture flag may suspend confirmation but cannot enable it. */
+static int prepare_choice(u32 scene,u32 flags,u32 mode){
+    FlUi *a=&g_fl_ui;
+    u32 token=__atomic_load_n(&choice.ticket,__ATOMIC_ACQUIRE);
+    if(!token)return 0;
+    if(!a->opened || a->ticket!=token || a->draft.selected!=choice.uid ||
+       a->epoch!=choice.epoch || !a->ready){clear_choice(3);return 0;}
+    u32 raw=fl_cb_get_stock(),standby=fl_is_standby_scene(scene);
+    if(raw!=choice.raw){
+        clear_choice(4);
+        /* The existing cancellation path also handles leaving the family. */
+        if(raw!=5 && standby && !flags){deferred_ticket=token;return 0;}
+        fl_forget_preview();g_dial.valid=0;return 0;
+    }
+    if(mode!=choice.mode || flags&~FL_BURST ||
+       (!standby && (choice.at_idle || (choice.waiting && action.scene!=scene &&
+                         !(fn_page(action.scene) && fn_page(scene))))) ||
+       (choice.waiting && (u32)(elapsed_ms-choice.since)>=500u)){
+        clear_choice(mode!=choice.mode?5:flags&~FL_BURST?6:!standby?7:8);
+        fl_discard_preview();g_dial.valid=0;
+        return 0;
+    }
+    if(standby)choice.at_idle=1;
+    /* Preserve only this draft across the rising AND falling edge. Other
+       status changes still go through the original cancellation logic. */
+    if(!(a->flags&~FL_BURST))a->flags=flags;
+    u32 locks=menu_locks();
+    if(flags || locks || (standby && !idle_boundary())){
+        note_wait(locks,flags);
+        g_dial.valid=0;
+        return 1;
+    }
+    if(!standby)return 0;
+    if(choice.unbound){
+        if(!fl_select(choice.uid==17?FL_X2:FL_X3) || fl_cb_get_stock()!=5){
+            clear_choice(9);fl_discard_preview();return 1;
+        }
+        choice.unbound=0;choice.raw=5;
+    }
+    if(choice.waiting){++action.resumed;choice.waiting=0;}
+    deferred_ticket=token;
+    return 0;
+}
+
+#include "fn_save.inc"
 #include "persist.h"
 /* Fold one new family selection into the wake transaction, without first
  * staging the old bank. The UI callback itself never restores CP. */
@@ -1999,12 +2156,14 @@ void ufl23_owner_tick(u64 now_ns, int nr_installed, int test_mode) {
     if(!flags && !g_fl_ui.ready && fl_is_standby_scene(scene) && !uprecap_is_busy()){
         fl_quarantine();fl_flush_diag_snap(scene);return;
     }
-    if(!consumed)fl_tick_choice(scene,flags,now_ns);
+    if(!consumed){restore_draft_levels();fl_tick_choice(scene,flags,now_ns);}
     if(!flags && !consumed && !retry.uid && !g_fl_failed_closed && fl_is_standby_scene(scene) &&
        !g_fl_ui.opened && !shelved && g_fl_ui.current.selected!=5 && !(g_fl_ui.active&8u) &&
        fl_cb_get_stock()!=5)remember_exit();
     if(g_fl_failed_closed){fl_flush_diag_snap(scene);return;}
 
+    if(!consumed){preview_levels(scene,flags,now_ns);finish_levels(scene,flags,now_ns);}
+    look_sync();
     fl_idle_save(now_ns,flags,scene);
 
     /* Zero steady-state filesystem/DMA overhead: flush diag snap ONLY on state transitions */

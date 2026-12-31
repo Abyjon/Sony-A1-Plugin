@@ -8,22 +8,27 @@ After completing installation and performing a battery-pull cold boot with the c
 
 ## 1. Native Camera Menu: `MENU → Setup → Extension`
 
-The plugin mounts an **`Extension`** group (`13 Extension`, right below `12 Setup Option`) directly inside Sony's native Setup tab. All **8 rows / 28 options** apply immediately and auto-save to dual-slot config files `A1EX2A.CFG / A1EX2B.CFG` on the card root (after changing settings, return to live view, release buttons, and wait a few seconds for the card write to finish):
+The plugin mounts an **`Extension`** group (`13 Extension`, right below `12 Setup Option`) inside Sony's native Setup tab. All **13 rows / 113 options** apply immediately and auto-save to dual-slot config files `A1EX5A.CFG / A1EX5B.CFG` on the card root (return to live view, release buttons, and wait a few seconds for the card write; upgrading from older versions migrates `A1EX2A/B.CFG` automatically):
 
 ![ILCE-1 4.00 Setup → Extension in QEMU (English)](../../images/menu-extension-en.png)
 
-*Preview of `MENU → Setup → Extension` in QEMU (V2.50 expands to the 8 rows below).*
+*Early QEMU menu preview (V2.60 displays all 13 rows below in order).*
 
 | Row | Setting | Options | First-Boot Default | Notes |
 | :---: | :--- | :--- | :--- | :--- |
 | 1 | **Pre-Capture** | `Off` / `0.1s` / `0.3s` / `0.5s` / `0.7s` / `1.0s` | **`Off`** (`0.5s` preset) | Picking any duration enables Pre-Capture; also toggled via an unassigned C button; auto-saved |
-| 2 | **Pre-Cap Trigger** | `Half-press` / `AF-On Button` / `Both` | **`Both`** | Follows α1 II logic; for pure back-button trigger (`AF-On Button`), set camera `AF w/ Shutter = Off` |
+| 2 | **Pre-Cap Trigger** | `Half-press` / `AF-On Button` / `Both` | **`Both`** | For back-button only (`AF-On Button`), set camera `AF w/ Shutter = Off` |
 | 3 | **Subject AI** | `Off` / `On` | **`On`** (when models present) | Master switch for on-camera AI Subject Recognition (grayed out if `A1MODELS/` is absent) |
-| 4 | **Subject** | `Auto` / `Camera` / `Bird` / `Human` / `Animal` / `Insect` / `Plane` / `Car` / `Train` | **`Auto`** | Defaults to `Auto` (6-class) once `A1YOLO2.BIN` loads; `Camera` follows stock subject; single classes enable specialists and local eye/head refinement |
-| 5 | **AI Speed** | `Normal` / `Hi-Res` | **`Normal`** | **`Hi-Res` (`256×160`) appears only on the 6 single-class specialists** (`Bird` / `Human` / `Animal` / `Insect` / `Plane` / `Car`) and is hidden on `Auto` / `Camera` / `Train` |
+| 4 | **Subject** | `Auto` / `Camera` / `Bird` / `Human` / `Animal` / `Insect` / `Plane` / `Car` / `Train` | **`Auto`** | `Auto` detects 6 classes; `Camera` follows stock subject; 6 single classes enable local eye/head refinement |
+| 5 | **AI Speed** | `Normal` / `Hi-Res` | **`Normal`** | **`Hi-Res` (`256×160`) appears only on the 6 single-class specialists** |
 | 6 | **RT Assist** | `Native` / `Experimental` | **`Experimental`** | Enables AI-assisted Real-Time Tracking and `H10` re-anchor; switch back to `Native` anytime |
 | 7 | **Full-Time DMF** | `Off` / `On` | **`On`** | Independent of AI — works even when Subject AI is Off or no models are on the card |
-| 8 | **3rd-party 30fps** | `Off` / `On` | **`On`** | Controls the R21 3rd-party AF-C 30 fps unlock; turning it `Off` immediately stops requests and blocks automatic re-activation |
+| 8 | **3rd-party Burst Unlock** | `Off` / `On` | **`On`** | Controls R21 all-format 3rd-party burst unlock; turning `Off` stops requests and stays off |
+| 9 | **BULB Timer** | `Off` / `On` | **`Off`** | Enables in-camera timed BULB under M + Mechanical Shutter + Single / Self-Timer Single + BULB |
+| 10 | **BULB Minutes** | `00 min` .. `15 min` | **`15 min`** | Combined with Seconds below (valid total `2–900 s`) |
+| 11 | **BULB Seconds** | `00 s` .. `59 s` | **`00 s`** | At `00 min`, range is `02..59 s`; at `15 min`, fixed at `00 s` |
+| 12 | **Shutter Sound** | `Original` / `A1CLICK.WAV` / `A1CLICK2.WAV` / `A1CLICK3.WAV` / `A1CLICK4.WAV` | **`Original`** | Custom electronic shutter sound; place WAVs in the plugin card root |
+| 13 | **Loop in Group** | `Off` / `On` | **`On`** | Wraps first ↔ last when stepping through an expanded burst group in playback |
 
 ---
 
@@ -111,17 +116,60 @@ With `MENU → Setup → Extension → Full-Time DMF` set to `On` (default), you
 
 ---
 
-## 6. 3rd-Party Lens AF-C 30 fps Unlock
+## 6. 3rd-Party Lens Burst Unlock (R21 · All 5 Still Formats)
 
 Powered by the **R21** core engine contributed by [@bblabu123](https://github.com/bblabu123), lifting the 15 fps scheduling cap on 3rd-party lenses:
 
-- **Toggle**: `MENU → Setup → Extension → 3rd-party 30fps` (default **`On`**, auto-saved in `A1EX2A/B.CFG`). Turning it **`Off`** immediately stops requests and prevents automatic re-activation across lens swaps, focus mode changes, and sleep/wake cycles.
-- **Active shooting conditions**: **Compressed RAW + Electronic Shutter + `Hi+` + `AF-C`** (`Auto Review = Off` recommended).
-- **Notes**: Do not stack external R21 plugins or diagnostics that occupy `CP Page 4 (0x00118000)`. Actual burst rate and AF tracking still depend on the specific lens hardware and camera timing.
+- **Toggle**: `MENU → Setup → Extension → 3rd-party Burst Unlock` (default **`On`**, saved in `A1EX5A/B.CFG`). Turning it **`Off`** immediately stops requests and keeps it disabled across lens swaps, focus mode changes, and sleep/wake cycles.
+- **Active conditions & targets**: **Electronic Shutter + `Hi+` + `AF-C`** (`Auto Review = Off` recommended). V2.60 covers all 5 still formats and adds sleep/wake recovery:
+  - **JPEG / HEIF / Compressed RAW**: targets up to **`30 fps`**;
+  - **Lossless Compressed RAW (L/M/S) / Uncompressed RAW**: targets up to **`20 fps`**.
+- **Notes**: Do not stack external plugins or diagnostics that occupy `CP Page 4 (0x00118000)`. Actual burst rate and AF tracking depend on the lens motor, aperture behavior, camera settings, buffer, and card speed.
 
 ---
 
-## 7. Movie Human / Animal / Bird Eye AF
+## 7. In-Camera BULB Timer (2–900 s · New in V2.60)
+
+Runs timed long exposures using the camera's normal shutter button (no C button occupied):
+
+1. **Setup**: Turn **`BULB Timer`** `On` in `MENU → Setup → Extension` and set **`BULB Minutes`** (`00..15`) and **`BULB Seconds`** (`00..59`; valid range `2–900 s`, default preset `900 s` on a new card).
+2. **Shooting conditions**: **M mode + Mechanical Shutter + Single or Self-Timer Single drive + shutter speed set to `BULB`**.
+3. **Operation**:
+   - When ready, the bottom-left HUD shows **`B+`**. Full-press the shutter button to start the timed exposure (`B mm:ss` countdown); full-press again anytime to stop early.
+   - Supports **2s self-timer single shot** (`S 00:ss` countdown; preserves short focus hold in DMF, starts directly in MF).
+   - Other prompts: **`B EL`** = switch from Electronic to Mechanical Shutter, **`B DR`** = switch drive mode to Single / Self-Timer Single, **`B ?`** = camera busy or state not ready.
+
+---
+
+## 8. Custom Electronic Shutter Sound (4 Slots · New in V2.60)
+
+Replaces the electronic shutter click without affecting the physical mechanical shutter sound (camera `Audio Signals` must be ON):
+
+1. **Prepare WAV files**:
+   - Format: **24 kHz, mono, signed 16-bit PCM WAV**, up to `49,600` samples (~`2.067 s`, file size limit `128 KiB`).
+   - **Browser studio (no Python required)**: Unzip `release/A1-Click-Studio-v4.zip` and open `A1Click.html` locally in Edge or Chrome to audition the 4 built-in samples or trim/export your own short WAV/MP3 recordings;
+   - **CLI script**: Run `python tools/click.py <input.wav> --out A1CLICK.WAV` (running without an input generates a sample click).
+2. **Copy to memory card**: Place `A1CLICK.WAV`, `A1CLICK2.WAV`, `A1CLICK3.WAV`, or `A1CLICK4.WAV` in the **root directory of the card that holds the plugin** (alongside `A1PLUGIN.SO`).
+   - Dual-card lookup (RT934): Checks the plugin card first, falling back to the other card only if the file cannot be opened (or Slot B → Slot A if the boot-drive record is unavailable).
+3. **Select in menu**: Switch to Electronic Shutter, choose the matching filename under `MENU → Setup → Extension → Shutter Sound`, and return to live view to let it apply. Select **`Original`** anytime to restore the stock sound.
+   - Single shots play the full clip; continuous bursts use the ~`31 ms` attack, and 20/30 fps electronic bursts (including `Hi+`) attempt to append the trailing tail on release. Keep the main click near the start — complete silence in the first 120 ms can make burst shots inaudible.
+4. **HUD status prompts**:
+   - **`WAV…`**: Loading / applying audio;
+   - **`WAV+`**: Short clip verified or long clip registered (test-shoot to verify sound);
+   - **`WAV0`**: Restored to stock shutter sound;
+   - **`WAV?`**: Matching WAV file not found in card root;
+   - **`WAV!`**: Unsupported WAV format, sample rate, channel count, or size;
+   - **`WAV-`**: Camera busy or apply failed; return to idle live view and retry.
+
+---
+
+## 9. Loop in Group (Playback · New in V2.60)
+
+With `MENU → Setup → Extension → Loop in Group` set to **`On`** (default), single-stepping past the first or last frame inside an expanded continuous shooting group wraps around automatically.
+
+---
+
+## 10. Movie Human / Animal / Bird Eye AF
 
 Unlocks Sony's native Animal and Bird Eye AF pipeline in Movie mode without any extra menu:
 
@@ -130,7 +178,7 @@ Unlocks Sony's native Animal and Bird Eye AF pipeline in Movie mode without any 
 
 ---
 
-## 8. Daily Operation Notes
+## 11. Daily Operation Notes
 
 - **Normal Power Switch (Sleep / Wake)**: Supports Suspend-to-RAM automatically — no repeated battery pulls needed.
 - **USB Photo Transfer**: Connecting USB automatically pauses and yields cleanly; unplugging resumes automatically.

@@ -743,8 +743,10 @@ static int pc_notice(const UnifiedHudBox *b) {
         (rd_le32(b->toast4)==rd_le32("PCON") || rd_le32(b->toast4)==rd_le32("PCOF"));
 }
 #include "notice.inc"
+#include "extra_hud.inc"
 static void hud_append_toast_pill(struct hud_rect_spec *rects, u32 *cnt,
                                   const UnifiedHudBox *b, u32 cw, u32 ch) {
+    if(a1_notice(rects,cnt,b,cw,ch))return;
     struct hud_color4 col_border = b->toast_is_off ? (struct hud_color4){130u, 130u, 130u, 255u}
                                                    : (struct hud_color4){255u, 153u,   0u, 255u};
     struct hud_color4 col_bg     = { 18u,  18u,  20u, 235u};
@@ -1234,6 +1236,7 @@ static void uhud_poke_invalidate(int force) {
     }
 }
 
+__attribute__((visibility("hidden"))) void look_invalidate(void){uhud_poke_invalidate(1);}
 static volatile u32 g_hb_wr_lock = 0u;
 static inline void hb_lock(void) {
     while (__atomic_test_and_set(&g_hb_wr_lock, __ATOMIC_ACQUIRE)) __asm__ volatile("yield" ::: "memory");
@@ -1386,10 +1389,10 @@ static int umenu_item_selectable(u32 idx) {
  * with unified_bus's menu owner thread (zero cross-thread mutation of V2 state). */
 static volatile u32 g_nr_snap_idx[NR_ROWS];
 static volatile u32 g_nr_snap_row_en = 0x3Fu;
-static volatile u32 g_nr_snap_opt_en = 0x007FFFFFu;
+static volatile u64 g_nr_snap_opt_en = 0x007FFFFFu;
 static const    u32 g_nr_speed_vals[2] = { 0u, 2u }; /* 0=标准(192), 1=高精度(256); 极速(1) removed */
 static const    u32 g_nr_row_key[NR_ROWS] = {
-    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21
+    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21, EXT_MIN, EXT_CLICK, EXT_LOOP, EXT_TIMER, EXT_SEC
 };
 #include "preferences.inc"
 static volatile u32 g_nr_ui_lock     = 0u;
@@ -1415,16 +1418,17 @@ static void nr_v2_refresh_snapshot(void) {
     u32 ai_on  = (has_ai && uai_get_enabled()) ? 1u : 0u;
     u32 rmask  = 1u | (has_ai << 1) | (ai_on ? 0x1Cu : 0u) | (1u << 5);
     REL(g_nr_snap_idx[7],burst_choice);
-    rmask|=3u<<6;
+    for(u32 r=8;r<NR_ROWS;r++)REL(g_nr_snap_idx[r],settings_get(g_nr_row_key[r]));
+    rmask|=127u<<6;
     REL(g_nr_snap_row_en, rmask);
 
-    u32 omask = 0u;
+    u64 omask = 0u;
     u32 bit = 0u;
-    for (u32 r = 0u; r < NR_ROWS; ++r) {
+    for (u32 r = 0u; r < 8u; ++r) {
         u32 key = g_nr_row_key[r];
         for (u32 j = 0u; j < g_nr_row_sizes[r]; ++j, ++bit) {
             u32 val = (key == V2_DURATION) ? durations[j] : (key == V2_SPEED) ? g_nr_speed_vals[j] : j;
-            if (settings_allowed(key, val)) omask |= (1u << bit);
+            if (settings_allowed(key, val)) omask |= (1ull << bit);
         }
     }
     REL(g_nr_snap_opt_en, omask);
@@ -1441,29 +1445,38 @@ static int nr_v2_ui_row_en(u32 row) {
 
 static int nr_v2_ui_opt_ok(u32 row, u32 idx) {
     if (row >= NR_ROWS || idx >= g_nr_row_sizes[row]) return 0;
+    if(row==12u){
+        u32 m=ACQ(g_nr_snap_idx[8]);
+        return (m || idx>=2u) && (m<15u || !idx);
+    }
+    if(row>=8u)return 1;
     u32 bit = g_nr_row_base[row] + idx;
     return ((ACQ(g_nr_snap_opt_en) >> bit) & 1u) ? 1 : 0;
 }
 
+extern void a1_menu_log(u32,u32,u32,u32);
+int a1_menu_pending(void){return ACQ(g_nr_cmd_seq)!=ACQ(g_nr_ack_seq);}
 static int nr_v2_ui_set_idx(u32 row, u32 idx) {
     if (row >= NR_ROWS || idx >= g_nr_row_sizes[row]) return 0;
-    if (!ACQ(g_nr_owner_alive)) return 0;
+    if (!ACQ(g_nr_owner_alive)){a1_menu_log(0,row,idx,4);return 0;}
     while (__atomic_test_and_set(&g_nr_ui_lock, __ATOMIC_ACQUIRE)) {
         __asm__ volatile("yield" ::: "memory");
     }
     g_nr_cmd_row = row;
     g_nr_cmd_val = idx;
     u32 seq = ACQ(g_nr_cmd_seq) + 1u;
+    a1_menu_log(seq,row,idx,0);
     REL(g_nr_cmd_seq, seq);
-    int ok = 0;
+    int ok = 0,acked=0;
     for (u32 w = 0u; w < 150u; ++w) {
         if (ACQ(g_nr_ack_seq) == seq) {
-            ok = ACQ(g_nr_ack_ok) ? 1 : 0;
+            acked=1;ok = ACQ(g_nr_ack_ok) ? 1 : 0;
             break;
         }
         ubus_sleep_us(1000u);
     }
     __atomic_clear(&g_nr_ui_lock, __ATOMIC_RELEASE);
+    a1_menu_log(seq,row,idx,acked?(ok?1:2):3);
     return ok;
 }
 
@@ -1476,7 +1489,7 @@ static const A1NativeMenuOps g_v2_nr_ops = {
 };
 
 static void nr_v2_reset(void) {
-    memset(&pref,0,sizeof pref);ext_trigger=2;burst_choice=1u;
+    memset(&pref,0,sizeof pref);ext_trigger=2;burst_choice=1u;a1_bulb_choice=900;a1_timer_on=a1_sound_choice=0;__atomic_store_n(&a1_loop_choice,1,__ATOMIC_RELEASE);
     REL(g_nr_owner_alive, 0u);
     REL(g_nr_cmd_seq, 0u);
     REL(g_nr_ack_seq, 0u);
@@ -1514,10 +1527,12 @@ static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
             u32 val = (key == V2_DURATION) ? durations[idx] : (key == V2_SPEED) ? g_nr_speed_vals[idx] : idx;
             ok = settings_set(key, val, cur_subj, now_ns);
             if(ok)pref_mark(row,now_ns);
+            if(ok && key==EXT_CLICK && !test_mode)++a1_sound_menu_seq;
         }
         nr_v2_refresh_snapshot();
         REL(g_nr_ack_ok, ok ? 1u : 0u);
         REL(g_nr_ack_seq, req);
+        if(!test_mode)a1_menu_log(req,row,idx,ok?5:6);
     }
 }
 
@@ -1577,3 +1592,5 @@ void umenu_poll(int s1, int s2, int c_key, int live_view, int shooting_now,
     u32 en = uprecap_get_enabled();
     uhud_show_toast4(en ? "PCON" : "PCOF", !en, now_ns, test_mode);
 }
+
+#include "audio_bank.inc"

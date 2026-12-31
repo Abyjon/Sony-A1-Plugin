@@ -1,2 +1,3 @@
-5f6563fb2a0741a05d9dbe451fbdfec9849fe4df37000637fe04555294c4f36f  Sony-A1-Plugin-v2.50-full.zip
-3cf1d31978684f43c5bb1ba89f4af0ed2b26000522af734d5a98ce0a082ce127  Sony-A1-Plugin-v2.50-plugin-only.zip
+17621134b15ca94f6c9cad1f3db98d1758a072648ff277442d7812e7440c9d54  Sony-A1-Plugin-v2.60-full.zip
+8b2e42673dca5f9cfc2a9fe19ebf810b00aaacdb70a1be92826761c34dbdd36f  Sony-A1-Plugin-v2.60-plugin-only.zip
+4a8b041e72fb8144130a730fc599999ab71aca6a18297ded1a91aea836f26983  A1-Click-Studio-v4.zip

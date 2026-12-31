@@ -12,7 +12,7 @@
 pip install -r requirements.txt
 ```
 - `a1_manager.py`（USB 通信相关命令）需要 `pyusb`、`libusb-package`、`pycryptodomex`。
-- `verify.py` 与 `decode_precap.py` **零第三方依赖**，仅需标准库即可离线运行。
+- `verify.py`、`decode_precap.py` 与 `click.py` **零第三方依赖**，仅需标准库即可离线运行。
 - Windows 用户可直接双击仓库根目录的 **[`A1-Tool.bat`](../A1-Tool.bat)** 自动安装依赖并打开交互式菜单。
 
 ---
@@ -54,6 +54,20 @@ python tools/verify.py manifest
 # 校验存储卡根目录（替换 E:/ 为实际盘符；加 --require-models 强制检查 19 模型）
 python tools/verify.py card E:/ --require-models
 ```
+
+---
+
+## `tools/click.py`（自定义电子快门声音 WAV 转换）
+
+```bash
+# 生成默认示例 A1CLICK.WAV（24 kHz 单声道 16 位 PCM）
+python tools/click.py --out A1CLICK.WAV
+
+# 将自定义 PCM WAV 截取并转换为机身兼容格式（--start 指定起始秒数）
+python tools/click.py input.wav --start 0.05 --out A1CLICK.WAV
+```
+
+*(也可直接双击 [`tools/click-studio/A1Click.html`](click-studio/A1Click.html) 或解压 `release/A1-Click-Studio-v4.zip` 在浏览器离线可视化截取并试听，目录内附带 4 个示例 WAV。)*
 
 ---
 

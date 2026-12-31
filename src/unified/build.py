@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Self-contained open-source build script for Sony-A1-Plugin V2.50 (A1PLUGIN.SO).
+Self-contained open-source build script for Sony-A1-Plugin V2.60 (A1PLUGIN.SO).
 Requires only Python 3.9+ (standard library only) and Zig (zig cc / zig ld.lld).
 Zero proprietary firmware files or external Python packages required.
 
@@ -68,6 +68,13 @@ AI_HOOKS = (
 
 H10_SITE_VA = 0x0073F5C8
 H10_SITE_ORIG_U32 = 0xAF03B5F0
+BUTTON_SITE_VA = 0x003CFC80
+BUTTON_SITE_ORIG_U32 = 0xB364D117
+FOCUS_SITE_VA = 0x009D3110
+FOCUS_SITE_ORIG_U32 = 0x46296820
+R6_SITE_VA = 0x0091B58C
+R11_SITE_VA = 0x0097CA48
+R16_SITE_VA = 0x0090B54C
 FTDMF_HOOKS = (
     ("FD1", 0x008A677C, 0xF9F1F0B4, "stub_fd1_m19c"),
     ("FD2", 0x00353220, 0xF278F156, "stub_fd2_hud"),
@@ -167,6 +174,62 @@ def flatten_loads(loads: list[tuple[int, bytes]], expected_base: int) -> bytes:
     return bytes(out)
 
 
+def strip_elf64_debug_sections(so_path: Path) -> None:
+    """Drop non-allocated .debug_* payloads while preserving .symtab and all PT_LOAD data."""
+    raw = so_path.read_bytes()
+    if raw[:5] != b"\x7fELF\x02":
+        raise RuntimeError(f"Not an ELF64 file: {so_path}")
+    e_phoff, e_shoff = struct.unpack_from("<QQ", raw, 32)
+    e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHHHH", raw, 54)
+    if e_shentsize != 64:
+        raise RuntimeError(f"Unexpected ELF64 shdr size: {e_shentsize}")
+
+    shdrs = [
+        struct.unpack_from("<IIQQQQIIQQ", raw, e_shoff + i * 64)
+        for i in range(e_shnum)
+    ]
+    shstr_off, shstr_size = shdrs[e_shstrndx][4], shdrs[e_shstrndx][5]
+    shstr = raw[shstr_off : shstr_off + shstr_size]
+
+    def read_cstr(blob: bytes, idx: int) -> str:
+        end = blob.find(b"\x00", idx)
+        return blob[idx : (end if end >= 0 else len(blob))].decode("utf-8", errors="replace")
+
+    names = [read_cstr(shstr, s[0]) for s in shdrs]
+    debug_starts = [s[4] for n, s in zip(names, shdrs) if n.startswith(".debug_") and s[5] > 0]
+    if not debug_starts:
+        return
+    symtab_idx = names.index(".symtab")
+    lo = min(debug_starts)
+    hi = shdrs[symtab_idx][4]
+    if not (hi > lo and e_shoff >= hi):
+        raise RuntimeError(f"Unexpected .debug_* layout: lo={lo:#x}, hi={hi:#x}, e_shoff={e_shoff:#x}")
+
+    for i in range(e_phnum):
+        p_off = e_phoff + i * e_phentsize
+        _p_type, _p_flags, p_offset, _p_vaddr, _p_paddr, p_filesz = struct.unpack_from("<IIQQQQ", raw, p_off)
+        if p_offset + p_filesz > lo:
+            raise RuntimeError(f"Segment {i} overlaps .debug_* region ({p_offset + p_filesz:#x} > {lo:#x})")
+
+    lo8 = (lo + 7) & ~7
+    delta = hi - lo8
+    out = bytearray(raw[:lo] + bytes(lo8 - lo) + raw[hi:])
+    new_shoff = e_shoff - delta
+    struct.pack_into("<Q", out, 40, new_shoff)
+
+    for i, (name, sh) in enumerate(zip(names, shdrs)):
+        sh_flags, sh_offset, sh_size = sh[2], sh[4], sh[5]
+        at = new_shoff + i * 64 + 24
+        if lo <= sh_offset < hi:
+            if not (name.startswith(".debug_") and (sh_flags & 7) == 0 and sh_offset + sh_size <= hi):
+                raise RuntimeError(f"Non-debug section inside stripped span: {name}")
+            struct.pack_into("<QQ", out, at, lo8, 0)
+        elif sh_offset >= hi:
+            struct.pack_into("<Q", out, at, sh_offset - delta)
+
+    so_path.write_bytes(bytes(out))
+
+
 def audit_elf64_so(so_path: Path) -> dict[str, object]:
     raw = so_path.read_bytes()
     if raw[:5] != b"\x7fELF\x02":
@@ -234,7 +297,7 @@ def fmt_c_array(name: str, data: bytes) -> str:
     return "\n".join(lines)
 
 
-def build_cp_page0(zig: Path, out: Path, cache: Path) -> bytes:
+def build_cp_page0(zig: Path, out: Path, cache: Path) -> tuple[bytes, bytes]:
     flags = [
         "cc", "-target", "thumb-freestanding-eabi",
         "-mcpu=cortex_a9-neon-vfp3-vfp2", "-mthumb", "-mno-unaligned-access",
@@ -270,7 +333,40 @@ def build_cp_page0(zig: Path, out: Path, cache: Path) -> bytes:
     if not (0 < len(raw) <= 4096):
         raise RuntimeError(f"Page 0 exceeds 4 KiB: {len(raw)}")
     (out / "cp_precap_awb.bin").write_bytes(raw)
-    return raw
+
+    # Assemble Page 0 tail stub (shutter.S -> button.bin + button.h) for BULB timer
+    btn_obj = out / "cp0_shutter.o"
+    run_zig(
+        zig,
+        [
+            "cc", "-target", "thumb-freestanding-eabi",
+            "-mcpu=cortex_a9-neon-vfp3-vfp2", "-mthumb",
+            "-c", str(CP_PRECAP_AWB_DIR / "shutter.S"), "-o", str(btn_obj),
+        ],
+        cache,
+    )
+    btn_secs, _btn_loads, _btn_syms = parse_elf32(btn_obj)
+    if ".rel.text" in btn_secs:
+        raise RuntimeError("shutter.S produced unexpected relocations")
+    button = btn_secs[".text"][1]
+    if not (0 < len(button) <= 4096 - len(raw)):
+        raise RuntimeError(f"Page 0 + button.bin exceeds 4 KiB: {len(raw)} + {len(button)}")
+    (out / "button.bin").write_bytes(button)
+
+    btn_patch = encode_thumb_branch(BUTTON_SITE_VA, PRECAP_CODE_VA + len(raw), False)
+    page0_full = (raw + button).ljust(4096, b"\x00")
+    btn_hdr = (
+        f"#define A1_BUTTON_SITE 0x{BUTTON_SITE_VA:08x}u\n"
+        f"#define A1_BUTTON_ORIG 0x{BUTTON_SITE_ORIG_U32:08x}u\n"
+        f"#define A1_BUTTON_PATCH 0x{btn_patch:08x}u\n"
+        f"#define A1_PAGE_HASH 0x{fnv1a_64(page0_full):016x}ull\n"
+        f"#define A1_BUTTON_CTRL 0x111700u\n"
+        f"#define A1_BUTTON_COUNT (A1_BUTTON_CTRL+64u)\n"
+        f"#define A1_BUTTON_TAG 0x18424c42u\n"
+        f"static const unsigned char a1_button[]={{{','.join(map(str, button))}}};\n"
+    )
+    (out / "button.h").write_text(btn_hdr, encoding="utf-8", newline="\n")
+    return raw, button
 
 
 def build_cp_page1(zig: Path, out: Path, cache: Path) -> tuple[bytes, dict[str, int]]:
@@ -302,7 +398,7 @@ def build_cp_page1(zig: Path, out: Path, cache: Path) -> tuple[bytes, dict[str, 
     return raw, stub_vas
 
 
-def build_cp_page2(zig: Path, out: Path, cache: Path) -> tuple[bytes, dict[str, int]]:
+def build_cp_page2(zig: Path, out: Path, cache: Path) -> tuple[bytes, bytes, dict[str, int]]:
     flags = [
         "cc", "-target", "thumb-freestanding-eabi",
         "-mcpu=cortex_a9-neon-vfp3-vfp2", "-mthumb", "-mno-unaligned-access",
@@ -328,7 +424,40 @@ def build_cp_page2(zig: Path, out: Path, cache: Path) -> tuple[bytes, dict[str, 
             raise RuntimeError(f"Missing/non-Thumb Page 2 stub {sname}")
         stub_vas[sname] = sv & ~1
     (out / "cp_h10.bin").write_bytes(raw)
-    return raw, stub_vas
+
+    # Assemble Page 2 tail stub (focus.S -> focus.bin + focus.h) for AF-ON & BULB self-timer
+    foc_obj = out / "cp2_focus.o"
+    run_zig(
+        zig,
+        [
+            "cc", "-target", "thumb-freestanding-eabi",
+            "-mcpu=cortex_a9-neon-vfp3-vfp2", "-mthumb",
+            "-c", str(CP_H10_DIR / "focus.S"), "-o", str(foc_obj),
+        ],
+        cache,
+    )
+    foc_secs, _foc_loads, _foc_syms = parse_elf32(foc_obj)
+    if ".rel.text" in foc_secs:
+        raise RuntimeError("focus.S produced unexpected relocations")
+    focus = foc_secs[".text"][1]
+    pad = (-len(raw)) % 4
+    page2_combined = raw + (b"\x00" * pad) + focus
+    if len(page2_combined) > 4096:
+        raise RuntimeError(f"Page 2 + focus.bin exceeds 4 KiB: {len(page2_combined)}")
+    (out / "focus.bin").write_bytes(focus)
+
+    foc_target = H10_CODE_VA + len(raw) + pad
+    foc_patch = encode_thumb_branch(FOCUS_SITE_VA, foc_target, False)
+    foc_hdr = (
+        f"#define A1_FOCUS_SITE 0x{FOCUS_SITE_VA:x}u\n"
+        f"#define A1_FOCUS_ORIG 0x{FOCUS_SITE_ORIG_U32:08x}u\n"
+        f"#define A1_FOCUS_PATCH 0x{foc_patch:08x}u\n"
+        f"#define A1_H10_LEN {len(page2_combined)}u\n"
+        f"#define A1_H10_HASH 0x{fnv1a_64(page2_combined):016x}ull\n"
+        f"static const unsigned char focus_code[]={{{','.join(map(str, focus))}}};\n"
+    )
+    (out / "focus.h").write_text(foc_hdr, encoding="utf-8", newline="\n")
+    return raw, focus, stub_vas
 
 
 def build_cp_page3(zig: Path, out: Path, cache: Path) -> bytes:
@@ -367,11 +496,27 @@ def build_cp_page4(zig: Path, out: Path, cache: Path) -> bytes:
     elf = out / "cp_r21.elf"
     run_zig(zig, flags + ["-c", str(CP_R21_DIR / "plan.c"), "-o", str(obj)], cache)
     run_zig(zig, ["ld.lld", "--omagic", "-T", str(CP_R21_DIR / "r12.ld"), "-nostdlib", "-o", str(elf), str(obj)], cache)
-    sections, _loads, _syms = parse_elf32(elf)
+    sections, _loads, syms = parse_elf32(elf)
     addr, raw = sections[".text"]
     if addr != R21_CODE_VA or not (0 < len(raw) <= 4096):
         raise RuntimeError(f"Unexpected Page 4 .text: addr={addr:#x} len={len(raw)}")
     (out / "cp_r21.bin").write_bytes(raw)
+
+    for sname in ("entry", "gate11", "check16"):
+        if not syms.get(sname) or (syms[sname] & 1) != 1:
+            raise RuntimeError(f"Missing/non-Thumb Page 4 symbol {sname}")
+    r6_br = encode_thumb_branch(R6_SITE_VA, syms["entry"] & ~1, False)
+    r11_br = encode_thumb_branch(R11_SITE_VA, syms["gate11"] & ~1, False)
+    r16_br = encode_thumb_branch(R16_SITE_VA, syms["check16"] & ~1, False)
+    r12_hash = fnv1a_64(raw.ljust(4096, b"\x00"))
+    burst_hdr = (
+        f"#define R6_BRANCH 0x{r6_br:08x}u\n"
+        f"#define R11_BRANCH 0x{r11_br:08x}u\n"
+        f"#define R16_BRANCH 0x{r16_br:08x}u\n"
+        f"#define R12_HASH 0x{r12_hash:016x}ull\n"
+        f"static const u8 burst12[]={{{','.join(map(str, raw))}}};\n"
+    )
+    (out / "burst.h").write_text(burst_hdr, encoding="utf-8", newline="\n")
     return raw
 
 
@@ -535,10 +680,12 @@ def build_ap_plugin(zig: Path, out: Path, cache: Path) -> Path:
 
     # 2. Compile FL2/FL3 AP support modules and combine with --wrap=fl_crc
     fl_strict = ["-Oz", "-Wall", "-Wextra", "-Werror", "-mstrict-align", "-fno-vectorize", "-fno-slp-vectorize", "-mgeneral-regs-only"]
+    fl_oz = ["-Oz", "-Wall", "-Wextra", "-Werror"]
     fl_objs: list[str] = []
     for name in ("fl_ap", "fl_view", "fl_native", "fl_images", "fl_rt842", "fl_jobs", "fl_bind"):
         obj = out / f"{name}.o"
-        run_zig(zig, ["cc", *target, *common, *fl_strict, *incs, "-c", str(CP_FL23_DIR / f"{name}.c"), "-o", str(obj)], cache)
+        fl_flags = fl_oz if name == "fl_rt842" else fl_strict
+        run_zig(zig, ["cc", *target, *common, *fl_flags, *incs, "-c", str(CP_FL23_DIR / f"{name}.c"), "-o", str(obj)], cache)
         fl_objs.append(str(obj))
 
     fl_view_obj = out / "fl_group.o"
@@ -575,11 +722,12 @@ def build_ap_plugin(zig: Path, out: Path, cache: Path) -> Path:
         ],
         cache,
     )
+    strip_elf64_debug_sections(out_so)
     return out_so
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build Sony-A1-Plugin V2.50 (A1PLUGIN.SO) from source")
+    ap = argparse.ArgumentParser(description="Build Sony-A1-Plugin V2.60 (A1PLUGIN.SO) from source")
     ap.add_argument("--zig", help="Path to zig binary (default: auto-detect from PATH or ZIG env)")
     ap.add_argument("--out", default=str(UNIFIED_DIR / "build"), help="Output directory (default: src/unified/build)")
     args = ap.parse_args()
@@ -589,19 +737,19 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     cache = out / "zig-cache"
 
-    print(f"[1/6] Building CP Page 0 (Pre-Capture + AWB) using {zig}...")
-    cp0 = build_cp_page0(zig, out, cache)
-    print(f"      cp_precap_awb.bin : {len(cp0):4d} / 4096 B  sha256={sha256_hex(cp0)[:16]}...")
+    print(f"[1/6] Building CP Page 0 (Pre-Capture + AWB + BULB Shutter Stub) using {zig}...")
+    cp0, btn0 = build_cp_page0(zig, out, cache)
+    print(f"      cp_precap_awb.bin : {len(cp0):4d} B + button.bin {len(btn0):3d} B ({len(cp0)+len(btn0):4d} / 4096 B)  sha256={sha256_hex(cp0)[:16]}...")
 
     print("[2/6] Building CP Page 1 (AI Track A-v9)...")
     cp1, cp1_stubs = build_cp_page1(zig, out, cache)
     print(f"      cp_ai_p1.bin      : {len(cp1):4d} / 4096 B  sha256={sha256_hex(cp1)[:16]}...")
 
-    print("[3/6] Building CP Page 2 (H10 + Full-Time DMF)...")
-    cp2, cp2_stubs = build_cp_page2(zig, out, cache)
-    print(f"      cp_h10.bin        : {len(cp2):4d} / 4096 B  sha256={sha256_hex(cp2)[:16]}...")
+    print("[3/6] Building CP Page 2 (H10 + Full-Time DMF + Focus Stub)...")
+    cp2, foc2, cp2_stubs = build_cp_page2(zig, out, cache)
+    print(f"      cp_h10.bin        : {len(cp2):4d} B + focus.bin {len(foc2):3d} B  sha256={sha256_hex(cp2)[:16]}...")
 
-    print("[4/6] Building CP Page 3 (FL2/FL3) & Page 4 (R21 3rd-party 30fps)...")
+    print("[4/6] Building CP Page 3 (FL2/FL3) & Page 4 (R21 3rd-party Burst Unlock)...")
     cp3 = build_cp_page3(zig, out, cache)
     cp4 = build_cp_page4(zig, out, cache)
     print(f"      cp_fl23.bin       : {len(cp3):4d} / 4096 B  sha256={sha256_hex(cp3)[:16]}...")

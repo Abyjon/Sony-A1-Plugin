@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
-<title>Sony α1 (ILCE-1 4.00) · V2.50 整合插件新手指南</title>
+<title>Sony α1 (ILCE-1 4.00) · V2.60 整合插件新手指南</title>
 <style>
 *{box-sizing:border-box}
 body{font:16px/1.75 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;margin:0;color:#1f2937;background:#eef2f6}
@@ -40,8 +40,8 @@ section[hidden]{display:none}
 <body>
 <main>
 <header>
-  <small>SONY ILCE-1（第一代 α1）· 官方 4.00 固件 · 整合版插件 V2.50</small>
-  <h1>V2.50 整合扩展插件新手指南（副厂30fps · FL2/FL3 · 预拍 · AI 识别 · 全时 DMF）</h1>
+  <small>SONY ILCE-1（第一代 α1）· 官方 4.00 固件 · 整合版插件 V2.60</small>
+  <h1>V2.60 整合扩展插件新手指南（预拍 · AI · FL2/FL3 · 副厂连拍 · B门定时 · 快门声音）</h1>
   <p>面向<strong>原厂 ILCE-1 4.00 相机</strong>的纯本地离线向导页：勾选核对每一步安装进度、浏览器本地校验卡包 SHA-256、预览原生「扩展设置」菜单与预拍 C 键开关。本网页不联网、不访问相机。</p>
   <nav>
     <a href="#prep">1. 机型核对</a>
@@ -91,7 +91,7 @@ section[hidden]{display:none}
 
 <section id="practice">
   <h2>第四步：原生「扩展设置」菜单 &amp; 快捷键说明</h2>
-  <p>插卡拔电池冷启后，直接进入机身 <code>MENU → 设置 → 扩展设置</code>（英文 <code>Setup → Extension</code>）即可调节全部 8 项功能并自动保存至卡根目录 <code>A1EX2A/B.CFG</code>（首次默认：<strong>副厂30fps 开</strong>、<strong>全时 DMF 开</strong>、<strong>主体识别开</strong>、<strong>预拍关</strong>/预设 <code>0.5s</code>、<strong>预拍起始触发 均有效</strong>）：</p>
+  <p>插卡拔电池冷启后，直接进入机身 <code>MENU → 设置 → 扩展设置</code>（英文 <code>Setup → Extension</code>）即可调节全部 13 项功能并自动保存至卡根目录 <code>A1EX5A/B.CFG</code>（首次默认：<strong>副厂连拍解锁 开</strong>、<strong>全时 DMF 开</strong>、<strong>主体识别开</strong>、<strong>组内循环回放 开</strong>、<strong>预拍关</strong>/预设 <code>0.5s</code>、<strong>B门定时 关</strong>、<strong>快门声音 原厂</strong>）：</p>
   <img id="menuPreview" src="images/menu-extension-zh.png" width="640" height="480" alt="ILCE-1 4.00 扩展设置（QEMU 原生菜单截图，设置值为示例）">
   <p>使用预拍请先在照片模式下设好：<span class="badge">驱动：连拍 Hi+</span><span class="badge">快门类型：电子快门</span><span class="badge">自动检视：关</span><span class="badge">静止影像自定键：把 C1–C4 中一个设为「未设置」</span>（按 <code>C3→C1→C2→C4</code> 顺位自动绑定，单按开关预拍；同时默认支持半按 S1 与逻辑 <code>AF-ON</code> 触发）。</p>
   <h3>预拍时长 &amp; C 键开关交互预览</h3>
@@ -108,7 +108,7 @@ section[hidden]{display:none}
     <button id="reset" type="button">恢复开机默认</button>
   </div>
   <p id="meaning" class="tip" aria-live="polite">开机默认：预拍关闭（预设 0.5 秒）。单按未设置 C 键或在「扩展设置」中选择时长即可开启；全时 DMF 与主体识别默认开启。</p>
-  <div class="tip"><strong>其他功能速查：</strong>① <strong>副厂30fps（R21）</strong>位于扩展设置末行，首次默认开（适用于压缩 RAW + 电子快门 Hi+ + AF-C）；② <strong>创意外观 FL2 / FL3</strong> 直接出现在机身原生 <code>MENU → 创意外观</code>、<code>Fn</code> 菜单与待机拨轮（<code>VV2 ↔ FL ↔ FL2 ↔ FL3 ↔ IN</code>），支持全部 34 种系统语言、横竖屏图标及卡根目录 <code>A1FL23A/B.CFG</code> 自动保存；③ <strong>AI 识别速度「高精度」</strong>在「识别对象」切至 6 类单类专项后自动显示；④ <strong>全时 DMF</strong> 在 AF-S/AF-C 下直接主动拧环即可微调；⑤ <strong>视频动物/鸟眼 AF</strong> 直接在原厂 <code>脸/眼摄体检测</code> 菜单选择即可。</div>
+  <div class="tip"><strong>其他功能速查：</strong>① <strong>副厂连拍解锁（R21）</strong>支持全 5 种静止画质格式（JPEG/HEIF/压缩 RAW 目标 30 fps、无损压缩/未压缩 RAW 目标 20 fps）与唤醒恢复；② <strong>机内 B 门定时（2–900 秒）</strong>在 M 档 + 机械快门 + 单张/自拍单张 + BULB 下用自带快门键起停；③ <strong>自定义电子快门声音</strong>支持 4 个卡根目录 WAV 槽位（<code>A1CLICK.WAV</code>..<code>A1CLICK4.WAV</code>，可用 <code>release/A1-Click-Studio-v4.zip</code> 制作）；④ <strong>组内循环回放</strong>默认开启；⑤ <strong>创意外观 FL2 / FL3</strong> 出现在原生 <code>MENU → 创意外观</code>、<code>Fn</code> 与待机拨轮（保存于 <code>A1FL23A/B.CFG</code>）；⑥ <strong>全时 DMF</strong> 与 <strong>视频动物/鸟眼 AF</strong> 直接可用。</div>
 </section>
 
 <section id="uninstall">
@@ -124,7 +124,7 @@ section[hidden]{display:none}
 const el = id => document.getElementById(id);
 const adviceMap = {
   stock400: '原厂 4.00 路线：请按顺序完成下方「第二步（机身安装）」和「第三步（拷卡与校验）」。全程只需做一次！',
-  installed: '机身底座与加载器已就绪：直接跳到下方「第三步（拷卡与校验）」复制 V2.50 插件与 A1MODELS/ 即可（无需重刷机身；从 V2.00/V2.10 升级无需重拷模型）。',
+  installed: '机身底座与加载器已就绪：直接跳到下方「第三步（拷卡与校验）」复制 V2.60 插件与 A1MODELS/ 即可（无需重刷机身；从 V2.00–V2.50 升级无需重拷模型）。',
   other: '不兼容！本项目严格仅限第一代 ILCE-1 官方 4.00 固件，请勿在其他机型或版本上尝试。',
   '': '请选择上方机身状态，页面会自动展示你需要的操作步骤。'
 };
@@ -136,7 +136,7 @@ el('bodyState').onchange = e => {
   el('card').hidden = !(v === 'stock400' || v === 'installed');
 };
 
-const expected = '6a5f6864d153b9f636561dd4f6aa047872e3f64b979a44b3fbb32c3d501c2e7f';
+const expected = '39a2dd06cc1fd6304609400010b1237611eec6483a6d66d6f43e8a4ffd42cd81';
 async function inspect(files) {
   const find = name => files.find(f => f.name.toUpperCase() === name);
   if (find('A1PLUGIN.OFF') || find('PRECAP.OFF')) {
@@ -147,21 +147,21 @@ async function inspect(files) {
   if (!so || !sha || files.length !== 2) {
     return '请同时且只选中 A1PLUGIN.SO 和 A1PLUGIN.SHA 两个文件。';
   }
-  if (so.size !== 1037144 || sha.size !== 65) {
-    return '文件大小不符：V2.50 原包应为 A1PLUGIN.SO (1,037,144 字节) 和 A1PLUGIN.SHA (65 字节)。';
+  if (so.size !== 712712 || sha.size !== 65) {
+    return '文件大小不符：V2.60 原包应为 A1PLUGIN.SO (712,712 字节) 和 A1PLUGIN.SHA (65 字节)。';
   }
   const hash = Array.from(
     new Uint8Array(await crypto.subtle.digest('SHA-256', await so.arrayBuffer())),
     x => x.toString(16).padStart(2, '0')
   ).join('');
   if (hash !== expected) {
-    return '校验失败：A1PLUGIN.SO 的 SHA-256 与 V2.50 不一致，请重新下载原包。';
+    return '校验失败：A1PLUGIN.SO 的 SHA-256 与 V2.60 不一致，请重新下载原包。';
   }
   const shaText = String.fromCharCode(...new Uint8Array(await sha.arrayBuffer()));
   if (shaText !== expected + '\n') {
     return '校验失败：A1PLUGIN.SHA 内容或换行符被修改（必须为 64 位小写哈希 + Unix LF），请勿用记事本编辑。';
   }
-  return '通过：A1PLUGIN.SO 与 A1PLUGIN.SHA 完全匹配 V2.50！安全弹出存储卡并插卡拔电池冷启即可（AI 识别另需卡根目录 A1MODELS/ 19 个模型）。';
+  return '通过：A1PLUGIN.SO 与 A1PLUGIN.SHA 完全匹配 V2.60！安全弹出存储卡并插卡拔电池冷启即可（AI 识别另需卡根目录 A1MODELS/ 19 个模型）。';
 }
 
 let seq = 0;

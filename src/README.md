@@ -26,14 +26,14 @@ src/
 │   │   ├── engine.c             # CP 30 fps 环形缓冲滚动 / 驱逐 / 提交引擎
 │   │   └── link.ld              # CP VA 0x0010A000 链接脚本
 │   └── ap_precap_live.c         # 纯预拍 + 视频眼部 AF 独立版参考源码（V1.69）
-├── unified/                     # 第 3 层（V2.50 整合插件完整可编译源码）
+├── unified/                     # 第 3 层（V2.60 整合插件完整可编译源码）
 │   ├── build.py                 # 一键全量源码构建脚本（纯 Python 标准库 + Zig，零专有固件依赖）
-│   ├── ap/                      # AArch64 整合主控与全部推理/菜单/FL23/预拍头文件与源码
-│   ├── cp_precap_awb/           # CP Page 0 扩展：预拍首保留帧 AWB 锁定修正（awb.S）
+│   ├── ap/                      # AArch64 整合主控与全部推理/菜单/FL23/预拍/B门/快门声/循环回放源码
+│   ├── cp_precap_awb/           # CP Page 0 扩展：首保留帧 AWB 修正（awb.S）与 B 门快门桩（shutter.S）
 │   ├── cp_ai_p1/                # CP Page 1 (0x0010B000)：AI 候选注入与实时跟踪联动引擎
-│   ├── cp_h10/                  # CP Page 2 (0x00113000)：H10 原生 STAPLE 重锚 + AF-S/AF-C 全时 DMF 引擎
+│   ├── cp_h10/                  # CP Page 2 (0x00113000)：H10 重锚 + 全时 DMF + AF-ON/自拍桩（focus.S）
 │   ├── cp_fl23/                 # CP Page 3 (0x00114000)：原生 FL2 / FL3 创意外观引擎、AP 视图与图标/色彩表
-│   └── cp_r21/                  # CP Page 4 (0x00118000)：R21 副厂镜头 AF-C 30 fps 引擎（@bblabu123 贡献：plan.c / r12.ld / r30.h）
+│   └── cp_r21/                  # CP Page 4 (0x00118000)：R21 副厂全格式连拍解锁引擎（@bblabu123：plan.c / r12.ld / r30.h）
 └── hud-preview/                 # 早期 V1.69 离线 HUD 示意图生成器参考源码（电脑端）
     ├── precap_display.h         # 摘自 ap_precap_live.c 的 HUD 字形与布局逻辑
     └── preview.c                # 生成早期 V1.69 precap-*.svg 的独立命令行工具
@@ -41,7 +41,7 @@ src/
 
 ---
 
-## 一键从源码构建 `A1PLUGIN.SO`（V2.50）
+## 一键从源码构建 `A1PLUGIN.SO`（V2.60）
 
 只需安装 **Python 3.9+** 与 **[Zig 0.13+](https://ziglang.org/download/)**（无需外部 Python 包，无需提取原厂固件二进制）：
 
@@ -52,10 +52,10 @@ python src/unified/build.py
 ```
 
 脚本会自动完成以下全部流程并输出至 `src/unified/build/`：
-1. 交叉编译 CP 全部 5 页（`Page 0` 预拍+AWB、`Page 1` AI、`Page 2` H10+全时DMF、`Page 3` FL2/FL3、`Page 4` R21 副厂 30fps）；
-2. 自动生成 `build/unified_blobs.h` 与最小化 `GLIBC_2.17` `libdl.so.2` 链接桩；
+1. 交叉编译 CP 全部 5 页及尾部桩（`Page 0` 预拍+AWB+`shutter.S`、`Page 1` AI、`Page 2` H10+全时DMF+`focus.S`、`Page 3` FL2/FL3、`Page 4` R21 副厂全格式连拍解锁）；
+2. 自动生成 `build/unified_blobs.h`、`button.h`、`focus.h`、`burst.h` 与最小化 `GLIBC_2.17` `libdl.so.2` 链接桩；
 3. 交叉编译全部 21 个 AArch64 AP 目标文件（含 `--wrap=fl_crc` 与 `-Wl,--no-undefined` 严格未定义符号检查）；
-4. 链接并自检产出 `A1PLUGIN.SO`（`< 1 MiB`、`RWX=0`、仅导入 `dlsym`/`dladdr`）与 `A1PLUGIN.SHA`（65 B Unix LF）。
+4. 链接、剥离非运行期 `.debug_*` 调试段（保留完整 `.symtab` 与可加载段）并自检产出 `A1PLUGIN.SO`（`712,712 B`、`< 1 MiB`、`RWX=0`、仅导入 `dlsym`/`dladdr`）与 `A1PLUGIN.SHA`（65 B Unix LF）。
 
 ---
 
@@ -75,4 +75,4 @@ python src/unified/build.py
 zig cc -O1 src/hud-preview/preview.c -o preview.exe
 ./preview.exe
 ```
-*(V2.50 整合版已改为直接使用原生 `MENU → 设置 → 扩展设置` 菜单，详见 `images/menu-extension-*.png`。)*
+*(V2.60 整合版使用原生 `MENU → 设置 → 扩展设置` 菜单，详见 `images/menu-extension-*.png`。)*

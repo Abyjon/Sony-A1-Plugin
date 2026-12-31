@@ -72,11 +72,17 @@ __attribute__((used,noinline)) U decide(volatile U *at,volatile U *dt,U step,vol
  /* Read only. O+16 and the committed job must agree. Stock decides
     whether a non-release job needs a longer interval after we return. */
  if(focus!=3||priority>2||(!(why&512)&&(drive!=3||p[0x3ccc/4]!=priority)))why|=4;
- if(!(why&512)&&(fmt!=2||raw!=0||(sensor!=0xa201 && !(sensor==0xa231 && p[0x8e8/4]==1))))why|=8;
- /* Four sensor periods. Real schedule includes phase jitter. Both original
-    outputs must still have advanced by exactly four steps. */
- if(step!=16687u||before-65536u>1464u)why|=16;
- if(stock-before!=66748||stockat-abs!=66748)why|=32;
+ /* P[7] JPEG=1, RAW=2, HEIF=4. P[6] is an encoding family,
+    NOT the AP RAW quality property. No RAW-only downgrade for a pair. */
+ U six=(raw==1u),hasraw=(fmt==2u||fmt==3u||fmt==6u);
+ U allowed=hasraw?raw<=1u:((fmt==1u||fmt==4u)&&raw==3u);
+ U base=six?0xa001u:0xa201u;
+ if(!(why&512)&&(!allowed||(sensor!=base&&!(sensor==base+48u&&p[0x8e8/4]==1))))why|=8;
+ /* 4 or 6 periods originally selected, extended to 8 by this lens.
+    Require the exact corresponding increment on BOTH native outputs. */
+ if(step!=16687u || (six?before-98304u>2196u:before-65536u>1464u))why|=16;
+ U add=six?33374u:66748u;
+ if(stock-before!=add||stockat-abs!=add)why|=32;
  uint64_t now=((uint64_t)high<<32)|time;
  U streak=W(CT+44);
  U mode=W(PC+16),epoch=W(PC+24);
@@ -120,7 +126,7 @@ __attribute__((used,noinline)) U decide(volatile U *at,volatile U *dt,U step,vol
 
  
  if(!why){
-    if(sensor==0xa231)W(CT+216)++;
+    if((sensor&0xfdffu)==0xa031u)W(CT+216)++;
     W(CT+220)|=1u<<priority;
  }
  flush(CT+192);
@@ -163,6 +169,9 @@ __attribute__((noinline)) static U same_capture(U p,U n){
    No changes to lens messages, motion tables, or global scheduling state.
    Return the original operand unless a bounded extension is pending.
    The second deadline and the OEM decision on subsequent iterations stay live. */
+static __attribute__((noinline)) U interval_ok(U dt){
+ return (B(CT+161)==1u)?dt-98304u<=2196u:dt-65536u<=1464u;
+}
 #define L11 0x147c90cu
 __attribute__((naked,used,section(".stub_ftdmf_r11"))) void gate11(void){
  __asm__ volatile(
@@ -179,7 +188,7 @@ __attribute__((used,noinline)) U threshold11(U obj,U candidate,U gate,U floor){
  if(gen!=W(CT+108)||!n||W(CT+128)!=n||W(CT+144)||!W(CT+40)||
     W(CT+72)||W(CT+12)!=candidate||W(CT+180)!=candidate||
     W(CT+164)!=16687||W(CT+176)!=W(CT+168)||
-    W(CT+176)-65536u>1464u)return normal;
+    !interval_ok(W(CT+176)))return normal;
  U c=W(obj+32);
  if(W(obj+24+(((c-1)&1)<<2))!=candidate||W(obj+80)!=2136||W(obj+84)!=2048||
     W(0x1470b84)!=33366||W(0x1470b88)!=4270933)return normal;
@@ -241,7 +250,7 @@ __attribute__((used,noinline)) static void retry16(volatile U *at,volatile U *dt
  /* +220 counts two-step fallback. +84 counts prior long movement (cost>25).
     CT+760..767 records cumulative retry16 reject mask and reject count. */
  U c1=W(L11+48),c2=W(L11+52),rej=0;
- if(d-65536u>1464u||ct[42]!=d||ct[41]!=16687u||
+ if(!interval_ok(d)||ct[42]!=d||ct[41]!=16687u||
     W(0x1470b84)!=33366u||W(0x1470b88)!=4270933u)rej|=4u;
  if(c1>25u||c2>25u){ct[21]++;flush(CT+64);rej|=2u;}
  if(!rej && (!same_capture(p,n)||ct[2]!=ct[27]||ct[3]!=x||

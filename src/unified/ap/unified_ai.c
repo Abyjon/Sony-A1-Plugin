@@ -1122,8 +1122,9 @@ static void h10_pack_status_tail(P1S3Header *snap) {
 }
 
 /* 6 hardware-verified ILCE-1 4.00 Full-Time DMF hook sites sharing CP Page 2 (0x00113000) */
-#define FTDMF_HOOK_COUNT  6u
-#define FTDMF_HOOK_MASK   0x3Fu
+#include "focus.h"
+#define FTDMF_HOOK_COUNT  7u
+#define FTDMF_HOOK_MASK   0x7Fu
 
 static void get_ftdmf_hook_sites(CpHookSite sites[FTDMF_HOOK_COUNT]) {
     sites[0].va = FTDMF_H1_SITE_VA; sites[0].orig_u32 = FTDMF_H1_ORIG_U32; sites[0].patch_u32 = P1S3_SITE_FD1_PATCH_U32;
@@ -1131,6 +1132,7 @@ static void get_ftdmf_hook_sites(CpHookSite sites[FTDMF_HOOK_COUNT]) {
     sites[2].va = FTDMF_H3_SITE_VA; sites[2].orig_u32 = FTDMF_H3_ORIG_U32; sites[2].patch_u32 = P1S3_SITE_FD3_PATCH_U32;
     sites[3].va = FTDMF_H4_SITE_VA; sites[3].orig_u32 = FTDMF_H4_ORIG_U32; sites[3].patch_u32 = P1S3_SITE_FD4_PATCH_U32;
     sites[4].va = FTDMF_H5_SITE_VA; sites[4].orig_u32 = FTDMF_H5_ORIG_U32; sites[4].patch_u32 = P1S3_SITE_FD5_PATCH_U32;
+    sites[6].va=A1_FOCUS_SITE;sites[6].orig_u32=A1_FOCUS_ORIG;sites[6].patch_u32=A1_FOCUS_PATCH;
     sites[5].va = FTDMF_H6_SITE_VA; sites[5].orig_u32 = FTDMF_H6_ORIG_U32; sites[5].patch_u32 = P1S3_SITE_FD6_PATCH_U32;
 }
 
@@ -1176,14 +1178,15 @@ static int cp_install_h10_page2(void) {
             g_cp_h10_install_rc = -11 - (i32)i; return g_cp_h10_install_rc;
         }
     }
-    if (P1S3_H10_BIN_LEN == 0u || P1S3_H10_BIN_LEN > H10_CODE_SIZE) {
+    if (P1S3_H10_BIN_LEN == 0u || A1_H10_LEN > H10_CODE_SIZE) {
         g_cp_h10_install_rc = -5; return -5;
     }
-    if (uipc_write_buf(H10_CODE_VA, p1s3_h10_bin, P1S3_H10_BIN_LEN) != 0) {
+    if (uipc_write_buf(H10_CODE_VA, p1s3_h10_bin, P1S3_H10_BIN_LEN) != 0 ||
+        uipc_write_buf(H10_CODE_VA+3612u,focus_code,sizeof focus_code)!=0) {
         g_cp_h10_install_rc = -6; return -6;
     }
-    if (!read_cp_ro(H10_CODE_VA, g_page, P1S3_H10_BIN_LEN) ||
-        fnv1a_64(g_page, P1S3_H10_BIN_LEN) != P1S3_H10_BIN_FNV64) {
+    if (!read_cp_ro(H10_CODE_VA, g_page, A1_H10_LEN) ||
+        fnv1a_64(g_page, A1_H10_LEN) != A1_H10_HASH) {
         (void)uipc_zero_range(H10_CODE_VA, H10_CODE_SIZE);
         g_cp_h10_install_rc = -7; return -7;
     }
@@ -1225,10 +1228,15 @@ static int cp_install_h10_page2(void) {
         res = 99u;
         if (uipc_cas_u32(fd_sites[i].va, fd_sites[i].orig_u32, fd_sites[i].patch_u32, &res) != 0 || res != 0u) {
             u32 r2 = 99u;
-            for (int j = (int)i - 1; j >= 0; --j) {
+            u32 after=0;
+            for (int j = (int)i; j >= 0; --j) {
                 (void)uipc_cas_u32(fd_sites[j].va, fd_sites[j].patch_u32, fd_sites[j].orig_u32, &r2);
+                if (!read_cp_u32(fd_sites[j].va,&after) || after!=fd_sites[j].orig_u32) {
+                    g_cp_h10_install_rc=-30; return -30;
+                }
             }
             (void)uipc_cas_u32(H10_SITE_VA, P1S3_SITE_H10_PATCH_U32, H10_SITE_ORIG_U32, &r2);
+            if(!read_cp_u32(H10_SITE_VA,&after)||after!=H10_SITE_ORIG_U32){g_cp_h10_install_rc=-31;return -31;}
             sys_sleep_ms(20u);
             (void)uipc_cas_u32(H10_L2_PTE_VA, H10_L2_PTE_EXEC, H10_L2_PTE_STOCK, &r2);
             (void)uipc_zero_range(H10_CODE_VA, H10_CODE_SIZE);
@@ -1306,7 +1314,8 @@ static void cp_uninstall_clean(void) {
     sys_sleep_ms(20u);
 
     /* Restore H10 Page 2 L2 PTE (0x015E004C) and zero Page 2 (0x00113000) */
-    if (g_cp_h10_installed || g_cp_h10_l2_flipped) {
+    if ((g_cp_h10_installed || g_cp_h10_l2_flipped) &&
+        g_cp_ftdmf_hooks_restored==FTDMF_HOOK_MASK && g_cp_h10_hook_restored) {
         u32 l2_h10 = 0u, l2_res = 99u;
         if (read_cp_u32(H10_L2_PTE_VA, &l2_h10)) {
             if (l2_h10 == H10_L2_PTE_EXEC) {
