@@ -88,6 +88,7 @@ PRECAP_LOG = b"../../tmp_wbshd/a1-cp-precap-log.bin"
 PRECAP_STATUS = b"../../tmp_wbshd/a1-cp-precap-status.bin"
 PRECAP_UNINSTALL = b"../../tmp_wbshd/a1-cp-precap-uninstall.bin"
 AI_STEP3_STATUS = b"../../tmp_wbshd/a1-p1-step3-status.bin"
+DCAL_DIAG = b"../../tmp_wbshd/a1-dcal-diag.bin"
 
 
 def sha256(raw: bytes) -> str:
@@ -608,7 +609,7 @@ def cmd_toggle_card_off(drive_str: str, disable: bool) -> int:
 
 def cmd_fetch_log() -> int:
     sdir = make_session_dir("fetch-log")
-    readable = {PRECAP_LOG, PRECAP_STATUS, CL_CARD_LOG, AI_STEP3_STATUS}
+    readable = {PRECAP_LOG, PRECAP_STATUS, CL_CARD_LOG, AI_STEP3_STATUS, DCAL_DIAG}
     with transport.live_camera() as cam:
         cf = transport.CameraFiles(cam, readable=readable, deletable=set())
         cf.preflight_ilce1_400()
@@ -616,6 +617,7 @@ def cmd_fetch_log() -> int:
         ap_log = cf.read(PRECAP_LOG)
         cp_stat = cf.read(PRECAP_STATUS)
         ai_stat = cf.read(AI_STEP3_STATUS)
+        dcal_diag = cf.read(DCAL_DIAG)
 
     if card_log is not None:
         (sdir / "a1cardload.log").write_bytes(card_log)
@@ -644,6 +646,44 @@ def cmd_fetch_log() -> int:
     if ai_stat is not None:
         (sdir / "a1-p1-step3-status.bin").write_bytes(ai_stat)
         print(f"\n[OK] Saved V2 AI/RT runtime telemetry ({len(ai_stat):,} B) -> {sdir / 'a1-p1-step3-status.bin'}")
+
+    if dcal_diag is not None:
+        (sdir / "a1-dcal-diag.bin").write_bytes(dcal_diag)
+        if len(dcal_diag) in (128, 212):
+            import struct as _st
+            def _s11(v: int) -> int:
+                v &= 0x7FF
+                return v - 0x800 if (v & 0x400) else v
+            magic, ver, card_done, card_n, valid, enabled, cp_inst, fault, step, obs_pte, obs_site, ipc_seq, cp_ok, evf_act, sv_mask, app_seq, ipc_hits, dbg_732c, dbg_7328 = _st.unpack_from("<IIIiIIIIiIIIIIIIIII", dcal_diag, 0)
+            sg = tuple(dcal_diag[76:79])
+            hh = _st.unpack_from("<12I", dcal_diag, 80)
+            print("\n---- /tmp_wbshd/a1-dcal-diag.bin ----")
+            print(f"  magic=0x{magic:08x} v{ver} | card_done={card_done} card_n={card_n} valid={valid} enabled={enabled}")
+            print(f"  cp_installed={cp_inst} fault={fault} install_step={step} obs_pte=0x{obs_pte:08x} obs_site={obs_site} ipc_seq={ipc_seq}")
+            print(f"  cp_read_ok={cp_ok} evf_active={evf_act} stock_valid_mask=0x{sv_mask:04x} applied_seq={app_seq} ipc_hits={ipc_hits}")
+            print(f"  dbg_lcd_732c=0x{dbg_732c:08x} dbg_mmio_7328=0x{dbg_7328:08x} stock_gain(R,G,B)={sg}")
+            print(f"  hook_hits={list(hh)}")
+            if len(dcal_diag) == 212:
+                sm = _st.unpack_from("<9H", dcal_diag, 128)
+                sm_cm = [[_s11(sm[col * 3 + row]) for col in range(3)] for row in range(3)]
+                print(f"  stock_mtx2 raw={[f'0x{v:03x}' for v in sm]}")
+                print(f"  stock_mtx2 s11(col-major M[row][col])={sm_cm}")
+                gk = _st.unpack_from("<21H", dcal_diag, 146)
+                for c, ch in enumerate("RGB"):
+                    print(f"  stock_gam_key {ch} [0,8,15,23,27,36,40]={list(gk[c*7:(c+1)*7])}")
+                m300 = _st.unpack_from("<6I", dcal_diag, 188)
+                print(f"  dbg_mmio_7300..7314={[f'0x{v:08x}' for v in m300]}")
+                mw = [
+                    (m300[0] >> 16) & 0x7FF, m300[0] & 0x7FF,
+                    (m300[1] >> 16) & 0x7FF, m300[1] & 0x7FF,
+                    (m300[2] >> 16) & 0x7FF, m300[2] & 0x7FF,
+                    (m300[3] >> 16) & 0x7FF, m300[3] & 0x7FF,
+                    m300[4] & 0x7FF,
+                ]
+                mw_cm = [[_s11(mw[col * 3 + row]) for col in range(3)] for row in range(3)]
+                print(f"  live_mtx2  s11(col-major M[row][col])={mw_cm} | 0xF42A7314=0x{m300[5]:08x}")
+        else:
+            print(f"\n[WARN] Saved unexpected a1-dcal-diag.bin ({len(dcal_diag)} B)")
 
     print(f"All files saved to: {sdir}")
     return 0

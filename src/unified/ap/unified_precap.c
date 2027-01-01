@@ -40,6 +40,7 @@
 #include "button.h"
 #include "unified_shared.h"
 #include "unified_fl23.h"
+#include "unified_dcal.h"
 
 #define PRECAP_AP_MODE 1
 
@@ -386,6 +387,7 @@ enum {
     AP_RUNAWAY_WD_PERIOD_MS = 250u,   /* V1.68: Rate-limit idempotent watchdog send_ap_cp_capture(0) pulses */
     AP_RUNAWAY_WD_MAX      = 12u,     /* V1.68: Max consecutive watchdog stop pulses per non-idle episode */
     AP_WAKE_SETTLE_TICKS = 50u,       /* 500 ms live-view settle after Suspend-to-RAM wake before CP check/reinstall */
+    AP_WAKE_PB_SETTLE_TICKS = 100u,   /* 1000 ms settled Playback wake (e.g. pressing Playback <500 ms after power-on) */
     MPR_ADD_CAP_ID_TBL_RVA = 0x0013068cu,
 
     /* Verified ILCE-1 (gen-1) 4.00 appFw.so ELF RVAs (from hardware-proven M4 v5m) */
@@ -695,6 +697,7 @@ static u32 g_final_reason = 0u;
 static u32 g_usb_seen_unplugged = 0u;
 static u64 g_usb_unplug_ns = 0ull;
 static u32 g_wake_clean_ticks = 0u;
+static u32 g_wake_pb_ticks = 0u;
 static u32 g_wake_retry_cnt = 0u;
 static u32 g_s1_hold_active = 0u;
 static u32 g_s1_rearm_fast = 0u;
@@ -1966,6 +1969,7 @@ static void finalize_and_uninstall(u32 reason) {
     pause30();
     umenu_detach();
     ufl23_cp_uninstall_clean();
+    udcal_cp_uninstall_clean();
     uai_shutdown_all(reason);
     uhud_teardown_clean(g_test_mode);
     ensure_pc_stopped_unlocked();
@@ -2025,6 +2029,7 @@ static void enter_suspend_pause_unlocked(u32 pexit) {
     if(pexit==TERM_USB_REPLUG && (request||actual)) recheck30();
     umenu_detach();
     ufl23_pause_for_suspend();
+    udcal_pause_for_suspend();
     uai_pause_for_suspend(1);
     uhud_teardown_clean(g_test_mode);
     ensure_pc_stopped_unlocked();
@@ -2038,6 +2043,7 @@ static void enter_suspend_pause_unlocked(u32 pexit) {
     g_c3_down = 0u;
     g_c3_long_fired = 0u;
     g_wake_clean_ticks = 0u;
+    g_wake_pb_ticks = 0u;
     g_wake_retry_cnt = 0u;
     g_state = ST_SUSPENDED;
     hud_emit_mon_evt_locked(HUD_ACT_SUSPEND_PAUSE,
@@ -2174,14 +2180,31 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
         u32 psave = rd_prop_u32(PROP_POWER_SAVE_RVA);
         u32 smode = rd_prop_u32(PROP_SYSTEM_MODE_RVA);
         u32 eesta = rd_prop_u32(PROP_EE_STATUS_RVA);
+        u32 pb    = rd_prop_u32(PROP_PLAYBACK_STAT_RVA);
+        u32 pbt   = rd_prop_u32(PROP_PLAYBACK_TRANS_RVA);
+        u32 wmt   = rd_prop_u32(PROP_WAIT_MODE_TRANS_RVA);
+        u32 mts   = rd_prop_u32(PROP_MODE_TRANS_STAT_RVA);
         /* V1.59: Wake in BOTH Still (2=REC_STILL) and Movie/S&Q (3=REC_MOVIE) live-view!
-         * Previously smode==2u only caused cameras waking from power-off/suspend directly in
-         * Movie mode to stay stuck in ST_SUSPENDED after CP NOR cold-reload, losing CP P1/P2. */
-        if (pexit == 0u && psave == 0u && (smode == 2u || smode == 3u) && eesta == 1u && !usb_now) {
-            ++g_wake_clean_ticks;
-            u32 need_ticks = g_test_mode ? 2u : AP_WAKE_SETTLE_TICKS;
-            if (g_wake_clean_ticks >= need_ticks) {
+         * Also allow settled Playback wake when the user presses Playback before the 500 ms
+         * live-view settle completes after power-on, so DCAL/CP hooks reinstall in Playback too. */
+        int lv_ready = ((smode == 2u || smode == 3u) && eesta == 1u) ? 1 : 0;
+        int pb_ready = (!lv_ready && smode != 0xFFFFFFFFu &&
+                        pb != 0u && pb != 0xFFFFFFFFu &&
+                        pbt == 0u && wmt == 0u && mts == 0u) ? 1 : 0;
+        if (pexit == 0u && psave == 0u && !usb_now && (lv_ready || pb_ready)) {
+            if (lv_ready) {
+                ++g_wake_clean_ticks;
+                g_wake_pb_ticks = 0u;
+            } else {
+                ++g_wake_pb_ticks;
                 g_wake_clean_ticks = 0u;
+            }
+            u32 need_lv = g_test_mode ? 2u : AP_WAKE_SETTLE_TICKS;
+            u32 need_pb = g_test_mode ? 2u : AP_WAKE_PB_SETTLE_TICKS;
+            if (g_wake_clean_ticks >= need_lv || g_wake_pb_ticks >= need_pb) {
+                int woke_pb = (g_wake_pb_ticks >= need_pb && !lv_ready) ? 1 : 0;
+                g_wake_clean_ticks = 0u;
+                g_wake_pb_ticks = 0u;
                 int ok = 0;
                 if (cp_dma_setup() && uipc_setup(t_now)) {
                     u32 l2_0 = 0, mag = 0;
@@ -2206,6 +2229,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                         g_cp_installed = 0u;
                         g_cp_fault_latched = 0u;
                         wave_cold_reset(); reload30();
+                        udcal_on_cp_cold_reload();
                         int irc = cp_engine_install(g_target_win_ms);
                         if (irc == 0) {
                             ok = 1;
@@ -2216,6 +2240,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                     if (ok) {
                         (void)uai_cp_ensure_installed();
                         (void)ufl23_cp_ensure_installed();
+                        (void)udcal_cp_ensure_installed();
                         write_cp_status_snapshot_unlocked();
                     }
                     if (!ok || !uai_needs_dma_bus()) {
@@ -2233,6 +2258,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                     a1_after_wake();
                     uai_resume_from_suspend();
                     ufl23_resume_from_suspend();
+                    udcal_resume_from_suspend();
                     lock_acq();
                     g_s1_hold_active = 0u;
                     g_s1_rearm_fast = 0u;
@@ -2243,10 +2269,10 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                     g_state = ST_WAIT_NEUTRAL;
                     hud_emit_mon_evt_locked(HUD_ACT_SUSPEND_RESUME,
                                             hud_mode_from_cfg(g_enabled, g_target_win_ms),
-                                            ((smode & 0xfu) << 4) | (g_cp_mb_unlocked & 1u));
+                                            ((smode & 0xfu) << 4) | ((u32)(woke_pb & 1) << 1) | (g_cp_mb_unlocked & 1u));
                     flush_log();
                     lock_rel();
-                } else {
+                } else if (!woke_pb) {
                     ++g_wake_retry_cnt;
                     if (g_wake_retry_cnt >= 3u) {
                         finalize_and_uninstall(TERM_ERROR);
@@ -2256,6 +2282,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             }
         } else {
             g_wake_clean_ticks = 0u;
+            g_wake_pb_ticks = 0u;
         }
         return 0;
     }
@@ -3011,6 +3038,7 @@ static int ap_core_init(u64 appfw_base, u64 libobj_base, u32 init_win_ms, int te
     g_final_reason = 0u;
     g_usb_seen_unplugged = 0u;
     g_wake_clean_ticks = 0u;
+    g_wake_pb_ticks = 0u;
     g_wake_retry_cnt = 0u;
     g_c3_down = 0u; g_c3_long_fired = 0u; g_c3_press_ns = 0ull;
     g_hud_req = 0ull;

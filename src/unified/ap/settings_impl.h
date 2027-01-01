@@ -4,9 +4,11 @@
 #define EXT_TIMER 13u
 #define EXT_MIN 14u
 #define EXT_SEC 15u
+#define EXT_DCAL 16u
 u32 a1_timer_on, a1_bulb_choice=900, a1_sound_choice, a1_loop_choice=1, a1_sound_menu_seq;
 #define EXT_R21 9u
 static u32 burst_choice=1u;extern int r30_allow(u32);extern int r30_request(u32);
+extern int udcal_is_available(void);extern u32 udcal_get_enabled(void);extern int udcal_set_enabled(u32);
 u32 ext_trigger=2;
 #define EXT_TRIGGER 8u
 #include "unified_settings_api.h"
@@ -18,6 +20,7 @@ __attribute__((used,noinline)) static u32 settings_get(u32 k){
  case EXT_BULB:return a1_bulb_choice;
  case EXT_CLICK:return a1_sound_choice;
  case EXT_LOOP:return __atomic_load_n(&a1_loop_choice,__ATOMIC_ACQUIRE);
+ case EXT_DCAL:return udcal_get_enabled();
  case EXT_R21:return burst_choice;
  case EXT_TRIGGER:return ext_trigger;
  case V2_DURATION:return uprecap_get_enabled()?uprecap_get_win_ms():0;
@@ -39,6 +42,7 @@ __attribute__((used,noinline)) static int settings_allowed(u32 k,u32 v){
  }
  if(k==EXT_CLICK)return v<=4;
  if(k==EXT_TIMER||k==EXT_LOOP)return v<=1;
+ if(k==EXT_DCAL)return v<=1 && udcal_is_available();
  if(k==EXT_R21)return v==1u || (!v && r30_allow(0));
  if(k==EXT_TRIGGER)return v<=2u;
  if(k==V2_DURATION){
@@ -67,6 +71,7 @@ __attribute__((used,noinline)) static int settings_set(u32 k,u32 v,u32 subj,uint
  case EXT_BULB:a1_bulb_choice=v;break;
  case EXT_CLICK:a1_sound_choice=v;break;
  case EXT_LOOP:__atomic_store_n(&a1_loop_choice,v,__ATOMIC_RELEASE);break;
+ case EXT_DCAL:return udcal_set_enabled(v);
  case EXT_R21:if(!v && !r30_request(0))return 0;burst_choice=v;break;
  case EXT_TRIGGER:ext_trigger=v;break;
  case V2_DURATION:uprecap_on_menu_set(v);break;
