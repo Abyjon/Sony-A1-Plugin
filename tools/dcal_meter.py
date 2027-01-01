@@ -2160,6 +2160,19 @@ def _cmd_make_bypass(args: argparse.Namespace) -> int:
 def _cmd_gen_patches(args: argparse.Namespace) -> int:
     patch_list = get_patch_set(args.set)
     out_dir = Path(args.out)
+    if out_dir.exists() and not getattr(args, "force", False):
+        existing = {p.name.lower(): p.name for p in out_dir.iterdir() if p.is_file()}
+        conflicts = [existing[p["file"].lower()] for p in patch_list if p["file"].lower() in existing]
+        if conflicts:
+            preview = ", ".join(conflicts[:5])
+            more = f" (+{len(conflicts) - 5} more)" if len(conflicts) > 5 else ""
+            print(
+                f"ERROR: Refusing to overwrite {len(conflicts)} existing file(s) in {out_dir}: "
+                f"{preview}{more}.\n"
+                f"Use a dedicated folder (e.g. DCIM/199DCAL) or pass --force to overwrite.",
+                file=sys.stderr,
+            )
+            return 2
     out_dir.mkdir(parents=True, exist_ok=True)
     dt_str = _dt.datetime.now().strftime("%Y:%m:%d %H:%M:%S")
     for p in patch_list:
@@ -2338,6 +2351,7 @@ def main(argv: list[str] | None = None) -> int:
     p_gen.add_argument("--mode", default="fullscreen", choices=("fullscreen", "window20"))
     p_gen.add_argument("--width", type=int, default=1440)
     p_gen.add_argument("--height", type=int, default=960)
+    p_gen.add_argument("--force", action="store_true", help="Overwrite existing patch JPEG files in --out")
     p_gen.add_argument("-o", "--out", required=True)
 
     p_meas = sub.add_parser("measure", help="Interactive spotread measurement wizard")

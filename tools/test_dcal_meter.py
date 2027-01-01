@@ -392,6 +392,23 @@ def main() -> int:
         assert vsg2["wp_duv"] < 0.0005, f"SG R2 D65 Δu'v' >= 0.0005: {vsg2['wp_duv']:.4f}"
         assert vsg2["summary"]["Grays"] < 0.20, f"SG R2 Grays >= 0.20: {vsg2['summary']['Grays']:.2f}"
         assert vsg2["summary"]["Realistic (no 100% RGBCMY)"] < 0.65, f"SG R2 Real >= 0.65: {vsg2['summary']['Realistic (no 100% RGBCMY)']:.2f}"
+
+        # Fifth suite: gen-patches overwrite protection (default refuse, --force allow).
+        print("\n=== SUITE 5: GEN-PATCHES OVERWRITE GUARD ===")
+        pdir = d / "patches_guard"
+        pdir.mkdir()
+        sentinel = b"EXISTING_USER_PHOTO_DO_NOT_OVERWRITE"
+        existing_photo = pdir / "dsc09001.jpg"
+        existing_photo.write_bytes(sentinel)
+        rc_refuse = dm.main(["gen-patches", "--set", "std18", "-o", str(pdir)])
+        assert rc_refuse == 2, f"Expected exit 2 on existing photo collision, got {rc_refuse}"
+        assert existing_photo.read_bytes() == sentinel, "Existing photo was modified despite overwrite guard!"
+        assert not (pdir / "DSC09002.JPG").exists(), "Partial patch files written despite overwrite guard!"
+
+        rc_force = dm.main(["gen-patches", "--set", "std18", "--force", "-o", str(pdir)])
+        assert rc_force == 0, f"Expected exit 0 with --force, got {rc_force}"
+        assert (pdir / "DSC09001.JPG").read_bytes() != sentinel, "--force did not overwrite DSC09001.JPG"
+        assert (pdir / "DSC09018.JPG").is_file(), "--force did not write full std18 set"
         print("PASS: ALL DCAL METER SYNTHETIC TESTS PASSED")
     return 0
 

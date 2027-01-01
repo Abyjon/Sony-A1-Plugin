@@ -31,6 +31,8 @@ static uint32_t wr_counts[12];
 static uint32_t mock_msg_sz = 16u;
 
 static uint32_t mock_mmio_7328 = 0x00808080u;
+static uint32_t mock_phys_ch[5] = { 1u, 1u, 1u, 0u, 0u };
+static uint32_t mock_disp_active[5] = { 1u, 0u, 0u, 0u, 0u };
 void host_wr_gain(uint32_t r, uint32_t g, uint32_t b, uint32_t ch) {
     wr_counts[0]++; last_gain[0]=r; last_gain[1]=g; last_gain[2]=b; last_gain[3]=ch;
     /* NOR-proven A1 4.00 WR_GAIN packing: [23:16]=B, [15:8]=G, [7:0]=R */
@@ -72,6 +74,13 @@ void host_wr_ycc2rgb(const uint16_t *m, uint32_t ch) {
 uint32_t host_msg_size(const void *msg) { (void)msg; return mock_msg_sz; }
 
 uint32_t host_mmio_rd32(uint32_t addr) {
+    if (addr >= A1_VPH_PHYS_CH_VA && addr < A1_VPH_PHYS_CH_VA + A1_VPH_DISP_COUNT * 4u) {
+        return mock_phys_ch[(addr - A1_VPH_PHYS_CH_VA) / 4u];
+    }
+    if (addr >= A1_VPH_DISP_CTX_VA && addr < A1_VPH_DISP_CTX_VA + A1_VPH_DISP_COUNT * A1_VPH_DISP_STRIDE) {
+        uint32_t off = addr - A1_VPH_DISP_CTX_VA;
+        if ((off % A1_VPH_DISP_STRIDE) == 0u) return mock_disp_active[off / A1_VPH_DISP_STRIDE];
+    }
     if (addr == 0xF42A7328u) return mock_mmio_7328;
     if (addr == 0xF42A732Cu) return g_dcal_host_732c;
     if (addr == 0xF42A7300u || addr == 0xF42A7308u) return (512u << 16);
@@ -221,6 +230,7 @@ static void test_cp_math_and_evf_isolation(void) {
     uint16_t stock_ycc[9] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
 
     /* 1. Feed LCD (phys_ch=1, disp=0) */
+    mock_disp_active[0] = 1u; mock_disp_active[1] = 0u; mock_disp_active[2] = 0u;
     g_dcal_host_732c = 0x400u;
     dcal_cp_on_rgb_gain(100, 200, 200, 1u, 0u);
     assert(last_gain[0] == 100u && last_gain[1] == 100u && last_gain[2] == 255u); /* clamped to 255 */
@@ -257,6 +267,7 @@ static void test_cp_math_and_evf_isolation(void) {
     assert(d->dbg_lcd_732c == 0x400u);
 
     /* 2. Switch to EVF (phys_ch=1, disp=2): all 12 hooks MUST pass stock untouched! */
+    mock_disp_active[0] = 0u; mock_disp_active[2] = 1u;
     g_dcal_host_732c = 0x500u;
     dcal_cp_on_rgb_gain(11, 22, 33, 1u, 2u);
     assert(last_gain[0] == 11u && last_gain[1] == 22u && last_gain[2] == 33u);
@@ -293,6 +304,7 @@ static void test_cp_math_and_evf_isolation(void) {
     assert(d->applied_seq == 7u);
 
     /* 4. Return to LCD, disable via flags=0, IPC apply MUST restore stock gain/gamma/cabc */
+    mock_disp_active[0] = 1u; mock_disp_active[2] = 0u;
     g_dcal_host_732c = 0x400u;
     d->evf_active = 0u;
     d->flags = 0u;
@@ -320,9 +332,35 @@ static void test_mmio_stock_seed_on_ipc(void) {
     d->gain_q8[1] = 224u;
     d->gain_q8[2] = 176u;
 
-    uint8_t ipc[16] = { 0xE7, 'D', 'C', 'L', '3', 1, 0, 0, 42, 0, 0, 0, 0, 0, 0, 0 };
+    /* 1. Cold boot directly into EVF (disp=2 active, no prior VPH hook):
+     * MUST detect EVF via firmware display-state table, set evf_active=1,
+     * and NOT seed MMIO or touch VPH P1 while still ACKing IPC.
+     */
+    mock_disp_active[0] = 0u; mock_disp_active[1] = 0u; mock_disp_active[2] = 1u;
+    uint8_t ipc[16] = { 0xE7, 'D', 'C', 'L', '3', 1, 0, 0, 40, 0, 0, 0, 0, 0, 0, 0 };
+    dcal_cp_on_ipc_msg(ipc);
+    assert(d->evf_active == 1u);
+    assert(d->stock_valid_mask == 0u);
+    for (uint32_t i = 0; i < 12u; ++i) assert(wr_counts[i] == 0u);
+    assert(d->applied_seq == 40u);
+
+    /* 2. Cold boot undetermined / display transitioning (all inactive): MUST fail-closed. */
+    mock_disp_active[0] = 0u; mock_disp_active[1] = 0u; mock_disp_active[2] = 0u;
+    d->evf_active = 0u;
+    ipc[8] = 41;
+    dcal_cp_on_ipc_msg(ipc);
+    assert(d->stock_valid_mask == 0u);
+    for (uint32_t i = 0; i < 12u; ++i) assert(wr_counts[i] == 0u);
+    assert(d->applied_seq == 41u);
+
+    /* 3. Cold boot directly into LCD (disp=0 exclusively active on phys_ch=1,
+     * even with zero prior VPH hooks): safely seeds missing MMIO stock and applies live!
+     */
+    mock_disp_active[0] = 1u; mock_disp_active[1] = 0u; mock_disp_active[2] = 0u;
+    ipc[8] = 42;
     dcal_cp_on_ipc_msg(ipc);
 
+    assert(d->evf_active == 0u);
     assert(d->stock_valid_mask == 0x0FFFu);
     assert(d->stock_gain[0] == 0x90u && d->stock_gain[1] == 0x80u && d->stock_gain[2] == 0x70u);
     assert(wr_counts[0] == 1u);

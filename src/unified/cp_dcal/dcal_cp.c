@@ -54,6 +54,18 @@ static inline void dcal_clean_header(const void *addr, uint32_t len) { (void)add
 #define A1_VPH_WR_GAMMA_FN       0x00AC8ACDu
 #define A1_OSAL_MSG_SIZE_FN      0x00ACD64Du
 #define A1_VPH_P1_732C_REG       0xF42A732Cu
+#endif
+
+/* Verified ILCE-1 4.00 CP RAM display-routing globals (0x00AC38E0 / 0x00AC2E2C):
+ * - g_vph_phys_ch[5] @ 0x014DFD30: logical_disp (0..4) -> physical VPH channel (1 = LCD/EVF P1)
+ * - g_vph_disp_ctx[5] @ 0x01D9BE14 (stride 0xC4): +0x00 = active state (0=OFF, 1=ON)
+ */
+#define A1_VPH_PHYS_CH_VA        0x014DFD30u
+#define A1_VPH_DISP_CTX_VA       0x01D9BE14u
+#define A1_VPH_DISP_STRIDE       0xC4u
+#define A1_VPH_DISP_COUNT        5u
+
+#ifndef A1_DCAL_HOST_TEST
 
 typedef void (*vph_gain_fn)(uint32_t r, uint32_t g, uint32_t b, uint32_t phys_ch);
 typedef void (*vph_u32_fn)(uint32_t val, uint32_t phys_ch);
@@ -392,10 +404,30 @@ void dcal_cp_on_ycc2rgb(const uint16_t *m9, uint32_t phys_ch, uint32_t disp) {
                                                   (const uint8_t *)k_ycc2rgb_bt709, (const uint8_t *)m9), phys_ch);
 }
 
+/* Query firmware display-routing state to identify who currently owns VPH P1 (phys_ch == 1).
+ * Returns:
+ *   1 = LCD (logical_disp 0) exclusively owns VPH P1 (safe for LCD calibration / MMIO seed)
+ *   2 = Another phys_ch==1 display (EVF) is active (MUST NOT touch VPH P1)
+ *   0 = Undetermined / transitioning / display off (fail-closed)
+ */
+__attribute__((noinline))
+static uint32_t dcal_fw_vph_p1_owner(void) {
+    if (dcal_mmio_rd32(A1_VPH_PHYS_CH_VA) != 1u) return 0u;
+    uint32_t lcd_act = dcal_mmio_rd32(A1_VPH_DISP_CTX_VA);
+    for (uint32_t disp = 1u; disp < A1_VPH_DISP_COUNT; ++disp) {
+        if (dcal_mmio_rd32(A1_VPH_PHYS_CH_VA + disp * 4u) == 1u &&
+            dcal_mmio_rd32(A1_VPH_DISP_CTX_VA + disp * A1_VPH_DISP_STRIDE) != 0u) {
+            return 2u;
+        }
+    }
+    return (lcd_act == 1u) ? 1u : 0u;
+}
+
 __attribute__((noinline))
 static uint32_t dcal_lcd_is_live(const struct a1_dcal_cp_state *d) {
     if (__atomic_load_n(&d->magic, __ATOMIC_ACQUIRE) != DCAL_FILE_MAGIC) return 0u;
     if (__atomic_load_n(&d->evf_active, __ATOMIC_ACQUIRE) != 0u) return 0u;
+    if (dcal_fw_vph_p1_owner() != 1u) return 0u;
     uint32_t sv = __atomic_load_n(&d->stock_valid_mask, __ATOMIC_ACQUIRE);
     if (sv == 0u) return 0u;
     uint32_t evf_w = d->dbg_evf_732c;
@@ -426,80 +458,114 @@ void dcal_apply_live_lcd(void) {
 #endif
 }
 
+/* Only called after at least one VPH P1 hook has already confirmed LCD is active
+ * (logical_disp == 0, phys_ch == 1). Never overwrites fields already captured by hooks,
+ * and never runs on cold EVF boot when stock_valid_mask == 0 (fail-closed).
+ */
 __attribute__((noinline))
-static void dcal_seed_stock_from_mmio(struct a1_dcal_cp_state *d) {
+static void dcal_seed_missing_stock_from_mmio(struct a1_dcal_cp_state *d, uint32_t have_mask) {
     uint32_t g = dcal_mmio_rd32(0xF42A7328u);
     if ((g & 0x00FFFFFFu) == 0u) return;
 
-    d->stock_gain[0] = (uint8_t)(g & 0xFFu);
-    d->stock_gain[1] = (uint8_t)((g >> 8) & 0xFFu);
-    d->stock_gain[2] = (uint8_t)((g >> 16) & 0xFFu);
-
-    for (uint32_t i = 0u; i < 4u; ++i) {
-        uint32_t w = dcal_mmio_rd32(0xF42A7300u + i * 4u);
-        d->stock_mtx2[i * 2u + 0u] = (uint16_t)((w >> 16) & 0x7FFu);
-        d->stock_mtx2[i * 2u + 1u] = (uint16_t)(w & 0x7FFu);
+    if ((have_mask & DCAL_SV_GAIN) == 0u) {
+        d->stock_gain[0] = (uint8_t)(g & 0xFFu);
+        d->stock_gain[1] = (uint8_t)((g >> 8) & 0xFFu);
+        d->stock_gain[2] = (uint8_t)((g >> 16) & 0xFFu);
     }
-    d->stock_mtx2[8] = (uint16_t)(dcal_mmio_rd32(0xF42A7310u) & 0x7FFu);
 
-    static const uint32_t k_gam_base[3] = { 0xF42A7400u, 0xF42A7480u, 0xF42A7C00u };
-    for (uint32_t c = 0u; c < 3u; ++c) {
-        for (uint32_t i = 0u; i < 49u; ++i) {
-            uint32_t w = dcal_mmio_rd32(k_gam_base[c] + (i >> 1) * 4u);
-            d->stock_gamma[c][i] = (uint16_t)(((i & 1u) ? (w >> 16) : w) & 0x7FFu);
+    if ((have_mask & DCAL_SV_MTX2) == 0u) {
+        for (uint32_t i = 0u; i < 4u; ++i) {
+            uint32_t w = dcal_mmio_rd32(0xF42A7300u + i * 4u);
+            d->stock_mtx2[i * 2u + 0u] = (uint16_t)((w >> 16) & 0x7FFu);
+            d->stock_mtx2[i * 2u + 1u] = (uint16_t)(w & 0x7FFu);
+        }
+        d->stock_mtx2[8] = (uint16_t)(dcal_mmio_rd32(0xF42A7310u) & 0x7FFu);
+    }
+
+    if ((have_mask & DCAL_SV_GAMMA) == 0u) {
+        static const uint32_t k_gam_base[3] = { 0xF42A7400u, 0xF42A7480u, 0xF42A7C00u };
+        for (uint32_t c = 0u; c < 3u; ++c) {
+            for (uint32_t i = 0u; i < 49u; ++i) {
+                uint32_t w = dcal_mmio_rd32(k_gam_base[c] + (i >> 1) * 4u);
+                d->stock_gamma[c][i] = (uint16_t)(((i & 1u) ? (w >> 16) : w) & 0x7FFu);
+            }
         }
     }
 
-    for (uint32_t i = 0u; i < 4u; ++i) {
-        uint32_t w0 = dcal_mmio_rd32(0xF42A712Cu + i * 4u);
-        uint32_t w1 = dcal_mmio_rd32(0xF42A71F0u + i * 4u);
+    if ((have_mask & DCAL_SV_CHROMA) == 0u) {
+        for (uint32_t i = 0u; i < 4u; ++i) {
+            uint32_t w0 = dcal_mmio_rd32(0xF42A712Cu + i * 4u);
+            uint32_t w1 = dcal_mmio_rd32(0xF42A71F0u + i * 4u);
+            for (uint32_t b = 0u; b < 4u; ++b) {
+                uint32_t sh = (3u - b) * 8u;
+                d->stock_chroma4q[i * 4u + b] = (uint8_t)((w0 >> sh) & 0xFFu);
+                d->stock_chroma4q[16u + i * 4u + b] = (uint8_t)((w1 >> sh) & 0xFFu);
+            }
+        }
+    }
+
+    if ((have_mask & DCAL_SV_ENH_EN) == 0u) {
+        d->stock_enh_en = (uint8_t)((dcal_mmio_rd32(0xF42A713Cu) >> 4) & 1u);
+    }
+    if ((have_mask & DCAL_SV_ENH8) == 0u) {
+        uint32_t w140 = dcal_mmio_rd32(0xF42A7140u);
+        uint32_t w144 = dcal_mmio_rd32(0xF42A7144u);
+        d->stock_enh8[0] = (uint8_t)((w140 >> 24) & 0xFFu);
+        d->stock_enh8[1] = (uint8_t)((w140 >> 16) & 0xFFu);
+        d->stock_enh8[2] = (uint8_t)((w140 >> 8) & 0x03u);
+        d->stock_enh8[3] = (uint8_t)(w140 & 0x7Fu);
         for (uint32_t b = 0u; b < 4u; ++b) {
-            uint32_t sh = (3u - b) * 8u;
-            d->stock_chroma4q[i * 4u + b] = (uint8_t)((w0 >> sh) & 0xFFu);
-            d->stock_chroma4q[16u + i * 4u + b] = (uint8_t)((w1 >> sh) & 0xFFu);
+            d->stock_enh8[4u + b] = (uint8_t)((w144 >> ((3u - b) * 8u)) & 0xFFu);
         }
     }
 
-    d->stock_enh_en = (uint8_t)((dcal_mmio_rd32(0xF42A713Cu) >> 4) & 1u);
-    uint32_t w140 = dcal_mmio_rd32(0xF42A7140u);
-    uint32_t w144 = dcal_mmio_rd32(0xF42A7144u);
-    d->stock_enh8[0] = (uint8_t)((w140 >> 24) & 0xFFu);
-    d->stock_enh8[1] = (uint8_t)((w140 >> 16) & 0xFFu);
-    d->stock_enh8[2] = (uint8_t)((w140 >> 8) & 0x03u);
-    d->stock_enh8[3] = (uint8_t)(w140 & 0x7Fu);
-    for (uint32_t b = 0u; b < 4u; ++b) {
-        d->stock_enh8[4u + b] = (uint8_t)((w144 >> ((3u - b) * 8u)) & 0xFFu);
+    if ((have_mask & DCAL_SV_YCC2RGB) == 0u) {
+        for (uint32_t i = 0u; i < 4u; ++i) {
+            uint32_t w = dcal_mmio_rd32(0xF42A7190u + i * 4u);
+            d->stock_ycc2rgb[i * 2u + 0u] = (uint16_t)((w >> 16) & 0x7FFu);
+            d->stock_ycc2rgb[i * 2u + 1u] = (uint16_t)(w & 0x7FFu);
+        }
+        d->stock_ycc2rgb[8] = (uint16_t)((dcal_mmio_rd32(0xF42A71A0u) >> 16) & 0x7FFu);
     }
 
-    for (uint32_t i = 0u; i < 4u; ++i) {
-        uint32_t w = dcal_mmio_rd32(0xF42A7190u + i * 4u);
-        d->stock_ycc2rgb[i * 2u + 0u] = (uint16_t)((w >> 16) & 0x7FFu);
-        d->stock_ycc2rgb[i * 2u + 1u] = (uint16_t)(w & 0x7FFu);
+    if ((have_mask & DCAL_SV_CABC_EN) == 0u) {
+        d->stock_cabc_en = (uint8_t)(dcal_mmio_rd32(0xF42A7200u) & 1u);
     }
-    d->stock_ycc2rgb[8] = (uint16_t)((dcal_mmio_rd32(0xF42A71A0u) >> 16) & 0x7FFu);
+    if ((have_mask & (DCAL_SV_CABC_MODE | DCAL_SV_CABC_P4)) != (DCAL_SV_CABC_MODE | DCAL_SV_CABC_P4)) {
+        uint32_t w208 = dcal_mmio_rd32(0xF42A7208u);
+        uint32_t w214 = dcal_mmio_rd32(0xF42A7214u);
+        if ((have_mask & DCAL_SV_CABC_MODE) == 0u) {
+            d->stock_cabc_mode = (uint8_t)(w208 & 7u);
+        }
+        if ((have_mask & DCAL_SV_CABC_P4) == 0u) {
+            d->stock_cabc_p4[0] = (uint8_t)((w208 >> 16) & 7u);
+            d->stock_cabc_p4[1] = (uint8_t)((w208 >> 8) & 0x3Fu);
+            d->stock_cabc_p4[2] = (uint8_t)((w214 >> 16) & 0x3Fu);
+            d->stock_cabc_p4[3] = (uint8_t)(w214 & 0x3Fu);
+        }
+    }
 
-    d->stock_cabc_en = (uint8_t)(dcal_mmio_rd32(0xF42A7200u) & 1u);
-    uint32_t w208 = dcal_mmio_rd32(0xF42A7208u);
-    uint32_t w214 = dcal_mmio_rd32(0xF42A7214u);
-    d->stock_cabc_mode = (uint8_t)(w208 & 7u);
-    d->stock_cabc_p4[0] = (uint8_t)((w208 >> 16) & 7u);
-    d->stock_cabc_p4[1] = (uint8_t)((w208 >> 8) & 0x3Fu);
-    d->stock_cabc_p4[2] = (uint8_t)((w214 >> 16) & 0x3Fu);
-    d->stock_cabc_p4[3] = (uint8_t)(w214 & 0x3Fu);
+    if ((have_mask & (DCAL_SV_CABC_SUB_EN | DCAL_SV_CABC_SUB6)) != (DCAL_SV_CABC_SUB_EN | DCAL_SV_CABC_SUB6)) {
+        uint32_t w204 = dcal_mmio_rd32(0xF42A7204u);
+        uint32_t w210 = dcal_mmio_rd32(0xF42A7210u);
+        uint32_t thr = w204 & 0x1FFu;
+        if ((have_mask & DCAL_SV_CABC_SUB_EN) == 0u) {
+            d->stock_cabc_sub_en = (uint8_t)(w210 & 1u);
+        }
+        if ((have_mask & DCAL_SV_CABC_SUB6) == 0u) {
+            d->stock_cabc_sub6[0] = (uint8_t)(thr & 0xFFu);
+            d->stock_cabc_sub6[1] = (uint8_t)((thr >> 8) & 1u);
+            d->stock_cabc_sub6[2] = (uint8_t)((w210 >> 24) & 7u);
+            d->stock_cabc_sub6[3] = (uint8_t)((w210 >> 16) & 7u);
+            d->stock_cabc_sub6[4] = (uint8_t)((w210 >> 12) & 3u);
+            d->stock_cabc_sub6[5] = (uint8_t)((w210 >> 8) & 3u);
+        }
+    }
 
-    uint32_t w204 = dcal_mmio_rd32(0xF42A7204u);
-    uint32_t w210 = dcal_mmio_rd32(0xF42A7210u);
-    uint32_t thr = w204 & 0x1FFu;
-    d->stock_cabc_sub_en = (uint8_t)(w210 & 1u);
-    d->stock_cabc_sub6[0] = (uint8_t)(thr & 0xFFu);
-    d->stock_cabc_sub6[1] = (uint8_t)((thr >> 8) & 1u);
-    d->stock_cabc_sub6[2] = (uint8_t)((w210 >> 24) & 7u);
-    d->stock_cabc_sub6[3] = (uint8_t)((w210 >> 16) & 7u);
-    d->stock_cabc_sub6[4] = (uint8_t)((w210 >> 12) & 3u);
-    d->stock_cabc_sub6[5] = (uint8_t)((w210 >> 8) & 3u);
-
-    d->dbg_lcd_732c = dcal_read_732c();
-    __atomic_store_n(&d->stock_valid_mask, 0x0FFFu, __ATOMIC_RELEASE);
+    if (d->dbg_lcd_732c == 0u) {
+        d->dbg_lcd_732c = dcal_read_732c();
+    }
+    __atomic_fetch_or(&d->stock_valid_mask, 0x0FFFu, __ATOMIC_RELEASE);
 }
 
 void dcal_cp_on_ipc_msg(const uint8_t *msg) {
@@ -513,11 +579,17 @@ void dcal_cp_on_ipc_msg(const uint8_t *msg) {
     if (__atomic_load_n(&d->magic, __ATOMIC_ACQUIRE) != DCAL_FILE_MAGIC) return;
     uint32_t req_seq = dcal_get32_le(msg + 8u);
     d->ipc_hits += 1u;
-    if (__atomic_load_n(&d->stock_valid_mask, __ATOMIC_ACQUIRE) == 0u &&
-        __atomic_load_n(&d->evf_active, __ATOMIC_ACQUIRE) == 0u) {
-        dcal_seed_stock_from_mmio(d);
+    uint32_t owner = dcal_fw_vph_p1_owner();
+    if (owner == 2u) {
+        __atomic_store_n(&d->evf_active, 1u, __ATOMIC_RELEASE);
+    } else if (owner == 1u) {
+        __atomic_store_n(&d->evf_active, 0u, __ATOMIC_RELEASE);
+        uint32_t sv = __atomic_load_n(&d->stock_valid_mask, __ATOMIC_ACQUIRE);
+        if ((sv & 0x0FFFu) != 0x0FFFu) {
+            dcal_seed_missing_stock_from_mmio(d, sv);
+        }
+        dcal_apply_live_lcd();
     }
-    dcal_apply_live_lcd();
     d->dbg_mmio_7328 = dcal_mmio_rd32(0xF42A7328u);
     for (uint32_t i = 0u; i < 6u; ++i) {
         d->dbg_mmio_7300[i] = dcal_mmio_rd32(0xF42A7300u + i * 4u);

@@ -232,6 +232,7 @@ static u32 g_dcal_dirty;
 static u32 g_dcal_suspended;
 static u32 g_dcal_cp_installed;
 static u32 g_dcal_cp_tries;
+static u32 g_dcal_push_tries;
 static u32 g_dcal_fault;
 static i32 g_dcal_install_step;
 static u32 g_dcal_diag_obs_pte;
@@ -335,7 +336,8 @@ static int dcal_send_apply_ipc(u32 *out_req_seq) {
     return ubus_uipc_send_raw(msg, DCAL_IPC_LEN);
 }
 
-static int dcal_cp_push_profile_dma(u32 enable, u32 *out_req_seq) {
+/* Returns 0 on CP ACK (applied_seq == req_seq), -1 on DMA/IPC error, -2 on ACK timeout. */
+static int dcal_cp_push_profile_dma(u32 enable, u32 wait_ms, u32 *out_req_seq) {
     dcal_pack_stage(&g_dcal_lcd, enable);
     u32 odd_seq = (g_dcal_cfg_seq + 1u) | 1u;
     u8 seq_buf[4];
@@ -353,14 +355,20 @@ static int dcal_cp_push_profile_dma(u32 enable, u32 *out_req_seq) {
     u32 req_seq = 0u;
     int rc = dcal_send_apply_ipc(&req_seq);
     if (out_req_seq) *out_req_seq = req_seq;
-    if (rc == 0 && req_seq != 0u) {
-        for (u32 w = 0u; w < 10u; ++w) {
+    if (rc != 0) return -1;
+    if (req_seq != 0u) {
+        u32 acked = 0u;
+        for (u32 w = 0u; w < wait_ms; ++w) {
             u32 applied = 0u;
-            if (ubus_read_cp_u32(DCAL_CP_STATE_VA + DCAL_APPLIED_OFF, &applied) && applied == req_seq) break;
+            if (ubus_read_cp_u32(DCAL_CP_STATE_VA + DCAL_APPLIED_OFF, &applied) && applied == req_seq) {
+                acked = 1u;
+                break;
+            }
             ubus_sleep_us(1000u);
         }
+        if (!acked) return -2;
     }
-    return rc;
+    return 0;
 }
 
 static int dcal_all_sites_match(int want_patched, u32 *out_bad_idx) {
@@ -401,9 +409,18 @@ static int dcal_cp_install(void) {
             g_dcal_cfg_seq = cur_seq & ~1u;
         }
         __atomic_store_n(&g_dcal_cp_installed, 1u, __ATOMIC_RELEASE);
-        g_dcal_install_step = 101;
         read_cp_diag = 1;
-        ok = (dcal_cp_push_profile_dma(g_dcal_enabled, 0) == 0);
+        int push_rc = dcal_cp_push_profile_dma(g_dcal_enabled, 25u, 0);
+        if (push_rc == 0) {
+            __atomic_store_n(&g_dcal_dirty, 0u, __ATOMIC_RELEASE);
+            g_dcal_push_tries = 0u;
+            g_dcal_install_step = 101;
+        } else {
+            /* Keep dirty=1 so owner tick retries with backoff if CP missed/delayed ACK. */
+            __atomic_store_n(&g_dcal_dirty, 1u, __ATOMIC_RELEASE);
+            g_dcal_install_step = (push_rc == -2) ? -12 : -13;
+        }
+        ok = 1;
         goto done;
     }
 
@@ -497,9 +514,16 @@ static int dcal_cp_install(void) {
 
     __atomic_store_n(&g_dcal_cp_installed, 1u, __ATOMIC_RELEASE);
     g_dcal_cfg_seq = 0u;
-    g_dcal_install_step = 100;
     read_cp_diag = 1;
-    (void)dcal_cp_push_profile_dma(g_dcal_enabled, 0);
+    int push_rc = dcal_cp_push_profile_dma(g_dcal_enabled, 25u, 0);
+    if (push_rc == 0) {
+        __atomic_store_n(&g_dcal_dirty, 0u, __ATOMIC_RELEASE);
+        g_dcal_push_tries = 0u;
+        g_dcal_install_step = 100;
+    } else {
+        __atomic_store_n(&g_dcal_dirty, 1u, __ATOMIC_RELEASE);
+        g_dcal_install_step = (push_rc == -2) ? -12 : -13;
+    }
     ok = 1;
 
 done:
@@ -514,7 +538,6 @@ int udcal_cp_ensure_installed(void) {
     if (!__atomic_load_n(&g_dcal_valid, __ATOMIC_ACQUIRE) || g_dcal_fault) return 0;
     int ok = dcal_cp_install();
     if (ok) {
-        __atomic_store_n(&g_dcal_dirty, 0u, __ATOMIC_RELEASE);
         g_dcal_cp_tries = 0u;
     }
     return ok;
@@ -528,14 +551,10 @@ void udcal_cp_uninstall_clean(void) {
         opened_tmp = 1;
     }
 
-    /* 1. Restore stock LCD registers live before detaching hooks. */
-    u32 req_seq = 0u;
-    if (dcal_cp_push_profile_dma(0u, &req_seq) == 0 && req_seq != 0u) {
-        for (u32 w = 0u; w < 30u; ++w) {
-            u32 applied = 0u;
-            if (ubus_read_cp_u32(DCAL_CP_STATE_VA + DCAL_APPLIED_OFF, &applied) && applied == req_seq) break;
-            ubus_sleep_us(1000u);
-        }
+    /* 1. Restore stock LCD registers live before detaching hooks (retry once on ACK timeout). */
+    int restore_rc = dcal_cp_push_profile_dma(0u, 50u, 0);
+    if (restore_rc == -2) {
+        restore_rc = dcal_cp_push_profile_dma(0u, 50u, 0);
     }
 
     /* 2. Reverse-restore all 13 hook sites and verify every site matches stock. */
@@ -545,6 +564,15 @@ void udcal_cp_uninstall_clean(void) {
         (void)ubus_uipc_cas_u32(st->pc, st->branch, st->expected, &res);
     }
     if (!dcal_all_sites_match(0, 0)) {
+        g_dcal_fault = 1u;
+        goto done;
+    }
+
+    /* If CP never acknowledged stock restore, fail closed: keep code page executable/intact
+     * so any delayed in-flight IPC cannot fault on zeroed or non-executable memory.
+     */
+    if (restore_rc != 0) {
+        g_dcal_install_step = -14;
         g_dcal_fault = 1u;
         goto done;
     }
@@ -560,6 +588,7 @@ void udcal_cp_uninstall_clean(void) {
 
 done:
     __atomic_store_n(&g_dcal_cp_installed, 0u, __ATOMIC_RELEASE);
+    dcal_write_diag(1);
     if (opened_tmp && !uai_needs_dma_bus()) {
         ubus_dma_teardown();
     }
@@ -575,6 +604,7 @@ void udcal_reset(void) {
     g_dcal_suspended = 0u;
     g_dcal_cp_installed = 0u;
     g_dcal_cp_tries = 0u;
+    g_dcal_push_tries = 0u;
     g_dcal_fault = 0u;
     g_dcal_install_step = 0;
     g_dcal_diag_obs_pte = 0u;
@@ -596,6 +626,7 @@ void udcal_pause_for_suspend(void) {
 void udcal_on_cp_cold_reload(void) {
     __atomic_store_n(&g_dcal_cp_installed, 0u, __ATOMIC_RELEASE);
     g_dcal_cp_tries = 0u;
+    g_dcal_push_tries = 0u;
     g_dcal_cfg_seq = 0u;
     g_dcal_ipc_seq = 0u;
     if (g_dcal_valid) g_dcal_dirty = 1u;
@@ -605,6 +636,7 @@ void udcal_on_cp_cold_reload(void) {
 void udcal_resume_from_suspend(void) {
     __atomic_store_n(&g_dcal_suspended, 0u, __ATOMIC_RELEASE);
     g_dcal_next_try_ns = 0ull;
+    g_dcal_push_tries = 0u;
     if (g_dcal_valid) g_dcal_dirty = 1u;
 }
 
@@ -619,6 +651,8 @@ u32 udcal_get_enabled(void) {
 int udcal_set_enabled(u32 on) {
     if (!__atomic_load_n(&g_dcal_valid, __ATOMIC_ACQUIRE)) return 0;
     __atomic_store_n(&g_dcal_enabled, on ? 1u : 0u, __ATOMIC_RELEASE);
+    g_dcal_push_tries = 0u;
+    g_dcal_next_try_ns = 0ull;
     __atomic_store_n(&g_dcal_dirty, 1u, __ATOMIC_RELEASE);
     return 1;
 }
@@ -660,22 +694,35 @@ void udcal_owner_tick(u64 now_ns, int test_mode) {
         if (g_dcal_cp_tries >= 5u || now_ns < g_dcal_next_try_ns || uprecap_is_busy()) return;
         ++g_dcal_cp_tries;
         if (dcal_cp_install()) {
-            __atomic_store_n(&g_dcal_dirty, 0u, __ATOMIC_RELEASE);
             g_dcal_cp_tries = 0u;
+            if (__atomic_load_n(&g_dcal_dirty, __ATOMIC_ACQUIRE)) {
+                g_dcal_next_try_ns = now_ns + 500000000ull;
+            }
         } else {
             g_dcal_next_try_ns = now_ns + 1000000000ull;
         }
         return;
     }
 
-    if (__atomic_load_n(&g_dcal_dirty, __ATOMIC_ACQUIRE) && !uprecap_is_busy()) {
+    if (__atomic_load_n(&g_dcal_dirty, __ATOMIC_ACQUIRE) && now_ns >= g_dcal_next_try_ns && !uprecap_is_busy()) {
         int opened_tmp = 0;
         if (!ubus_dma_is_ready()) {
             if (!ubus_dma_setup()) return;
             opened_tmp = 1;
         }
-        if (dcal_cp_push_profile_dma(g_dcal_enabled, 0) == 0) {
+        int push_rc = dcal_cp_push_profile_dma(g_dcal_enabled, 25u, 0);
+        if (push_rc == 0) {
             __atomic_store_n(&g_dcal_dirty, 0u, __ATOMIC_RELEASE);
+            g_dcal_push_tries = 0u;
+            if (g_dcal_install_step < 0) g_dcal_install_step = 100;
+        } else {
+            ++g_dcal_push_tries;
+            g_dcal_install_step = (push_rc == -2) ? -12 : -13;
+            if (g_dcal_push_tries >= 5u) {
+                __atomic_store_n(&g_dcal_dirty, 0u, __ATOMIC_RELEASE);
+            } else {
+                g_dcal_next_try_ns = now_ns + 500000000ull;
+            }
         }
         dcal_write_diag(1);
         if (opened_tmp && !uai_needs_dma_bus()) {
