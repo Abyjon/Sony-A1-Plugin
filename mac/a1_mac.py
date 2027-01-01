@@ -80,9 +80,9 @@ class EnumerationError(RuntimeError):
     """macOS could not be asked what is attached to the camera, so the answer is unknown."""
 
 
-PMHOME_MAX_BYTES = 1 * 1024 ** 3  # the built-in drive is tiny; real memory cards are many GiB.
+PMHOME_MAX_BYTES = 128 * 1024 ** 2  # the built-in PMHOME drive is tiny (~40-64 MiB); real cards are much larger.
 # Used to corroborate the PMHOME name so it is never identified by name alone: a card named
-# "PMHOME" is far larger than this and is still treated as a card, and a drive whose size can't
+# "PMHOME" is larger than this and is still treated as a card, and a drive whose size can't
 # be read is treated as a card too.
 
 

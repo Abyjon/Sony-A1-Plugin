@@ -129,6 +129,10 @@ class MacWrapperTests(unittest.TestCase):
         self._use([_media("d8", 64 * GiB)], {"d8": "/Volumes/PMHOME"})
         self.assertEqual(self._close_outcome(), "CARD")
 
+    def test_small_256mb_card_blocks(self):
+        self._use([_media("d8", 256 * MB)], {"d8": "/Volumes/PMHOME"})
+        self.assertEqual(self._close_outcome(), "CARD")
+
     def test_no_media_proceeds(self):
         self._use([], {})
         self.assertEqual(self._close_outcome(), "PROCEED")

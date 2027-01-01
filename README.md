@@ -133,6 +133,7 @@ V2.60 新增，位于扩展设置末行 **`组内循环回放`**（默认 `开`�
 
 ### 快速启动工具
 - **Windows 用户（推荐）**：下载本仓库解压后，直接双击根目录的 **[`A1-Tool.bat`](A1-Tool.bat)**，自动检测/安装依赖并进入交互式菜单。
+- **macOS 用户（实验性支持 / Experimental，感谢 [@madcat129](https://github.com/madcat129)）**：可使用根目录的 **[`A1-Tool.command`](A1-Tool.command)** 与 `mac/` 适配层，使用前请先阅读 **[`mac/README.md`](mac/README.md)**。
 - **命令行用户（Windows / Linux / macOS）**：
   ```bash
   pip install -r requirements.txt
@@ -212,8 +213,10 @@ V2.60 新增，位于扩展设置末行 **`组内循环回放`**（默认 `开`�
 ```text
 Sony-A1-Plugin/
 ├── A1-Tool.bat                  # Windows 一键启动交互式安装/管理工具
+├── A1-Tool.command              # macOS 双击启动器（实验性支持，详见 mac/README.md）
 ├── 新手指南.html                 # 离线图文向导（含浏览器卡包校验与扩展菜单/快捷键预览）
 ├── requirements.txt             # Python USB 依赖（pyusb / libusb-package / pycryptodomex）
+├── mac/                         # 实验性 macOS USB 适配层、离线测试与说明（@madcat129 贡献）
 ├── card-files/                  # 直接复制到存储卡根目录的 V2.60 插件包
 │   ├── A1PLUGIN.SO              # V2.60 整合插件本体（712,712 B）
 │   ├── A1PLUGIN.SHA             # SHA-256 校验文件（65 B, Unix LF）

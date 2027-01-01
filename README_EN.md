@@ -112,7 +112,8 @@ All models run on the custom 3-thread Cortex-A35 NEON INT8 engine:
 pip install -r requirements.txt
 ```
 Set camera to **`MENU → Setup → USB → USB Connection Mode → Mass Storage`**.  
-On Windows, use [Zadig](https://zadig.akeo.ie/) (`Options → List All Devices`) to bind **WinUSB** to the Sony camera USB interface and to **`054C:0336`** (or double-click **`A1-Tool.bat`**).
+On Windows, use [Zadig](https://zadig.akeo.ie/) (`Options → List All Devices`) to bind **WinUSB** to the Sony camera USB interface and to **`054C:0336`** (or double-click **`A1-Tool.bat`**).  
+On macOS (**Experimental**, contributed by [@madcat129](https://github.com/madcat129)), see **[`mac/README.md`](mac/README.md)** and use **[`A1-Tool.command`](A1-Tool.command)**.
 
 ### 2. Guided Installation Steps
 ```bash

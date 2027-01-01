@@ -12,5 +12,6 @@ hardware-sessions/
 admin-report.txt
 check.json
 .env
+.venv/
 preview.exe
 src/unified/build/

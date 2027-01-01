@@ -12,6 +12,7 @@
 
 ## 3. 社区贡献者与第三方开源致谢
 - **[@bblabu123](https://github.com/bblabu123)**（GPL-3.0）：贡献 `V2.50` 起集成的 **R21 副厂镜头连拍解锁核心引擎**（`src/unified/cp_r21/`：`plan.c`、`r12.ld`、`r30.h`）。
+- **[@madcat129](https://github.com/madcat129)**（GPL-3.0）：贡献实验性 **macOS 安装启动器与 libusb 适配层**（`A1-Tool.command`、`mac/`）。
 - **[Dragoonegg/Sony-A1-Shutter-Sound](https://github.com/Dragoonegg/Sony-A1-Shutter-Sound)**：自定义电子快门声音功能的音效接口调研参考了该项目的公开说明，本项目代码为独立实现。
 - **[Pilot](https://github.com/Himpq/Pilot)**（[@Himpq](https://github.com/Himpq)，GPL-3.0）：`src/stage1/cp_uipc_v4/` 中的 **UIPC v4 运行期 CP 内存修补协议**源自 Pilot 项目，在此适配至初代 ILCE-1 4.00。
 - **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)**（MIT License）：`tools/vendor/pmca/` 复用其固定提交版本的索尼 USB 服务通道协议实现。
