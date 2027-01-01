@@ -260,4 +260,17 @@ Sony-A1-Plugin/
 
 ## ⚖️ 开源协议与致谢
 
-本项目以 **[GNU GPL v3.0](LICENSE)** 协议开源；感谢 **[@bblabu123](https://github.com/bblabu123)** 贡献 R21 副厂连拍引擎，**[Pilot](https://github.com/Himpq/Pilot)**（[@Himpq](https://github.com/Himpq)，GPL-3.0）提供 UIPC v4 协议设计，以及 **[Dragoonegg/Sony-A1-Shutter-Sound](https://github.com/Dragoonegg/Sony-A1-Shutter-Sound)** 的快门声接口文档参考。详见 [NOTICE.md](NOTICE.md)。
+本项目以 **[GNU GPL v3.0](LICENSE)** 协议开源，完整免责声明与第三方组件许可详见 [NOTICE.md](NOTICE.md)。
+
+### 社区代码贡献
+- **[@bblabu123](https://github.com/bblabu123)**（GPL-3.0）：贡献 `V2.50` 起集成的 **R21 副厂镜头连拍解锁核心引擎**（`src/unified/cp_r21/`）。
+- **[@madcat129](https://github.com/madcat129)**（GPL-3.0）：贡献实验性 **macOS 安装启动器、libusb 适配层与离线测试**（`A1-Tool.command`、`mac/`）。
+
+### 开源项目与技术参考
+- **[Pilot](https://github.com/Himpq/Pilot)**（[@Himpq](https://github.com/Himpq)，GPL-3.0）：`src/stage1/cp_uipc_v4/` 中的 UIPC v4 运行期 CP 内存修补协议源自该项目，在此适配至初代 ILCE-1 4.00。
+- **[Dragoonegg/Sony-A1-Shutter-Sound](https://github.com/Dragoonegg/Sony-A1-Shutter-Sound)**：自定义电子快门声音的音频接口调研参考了其公开文档（本项目代码为独立实现）。
+- **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)**（MIT）：`tools/vendor/pmca/` 复用其固定提交版本的索尼 USB 服务通道协议实现。
+- **[PyUSB](https://github.com/pyusb/pyusb)**、**[libusb / libusb-package](https://libusb.info/)**、**[PyCryptodomex](https://www.pycryptodome.org/)** 与 **[Zig](https://ziglang.org/)**：提供跨平台 USB 底层传输、认证加密与 ARM32/AArch64 交叉编译工具链支持。
+
+### 实机测试与社区反馈
+- 感谢所有在 [GitHub Issues](https://github.com/Abyjon/Sony-A1-Plugin/issues) 中参与实机测试、提供运行日志和改进建议的第一代 α1 用户。

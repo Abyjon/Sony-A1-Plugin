@@ -211,4 +211,17 @@ If you find this project useful on your original Sony α1, voluntary tips are we
 
 ## 📄 License & Credits
 
-Licensed under **[GNU GPL v3.0](LICENSE)**. Thanks to **[@bblabu123](https://github.com/bblabu123)** for contributing the R21 3rd-party burst engine, **[Pilot](https://github.com/Himpq/Pilot)** ([@Himpq](https://github.com/Himpq), GPL-3.0) for the UIPC v4 CP patching protocol, and **[Dragoonegg/Sony-A1-Shutter-Sound](https://github.com/Dragoonegg/Sony-A1-Shutter-Sound)** for sound API reference documentation. See [NOTICE.md](NOTICE.md) for disclaimers and third-party attributions (`Sony-PMCA-RE`, `pyusb`, `libusb`, `Zig`).
+Licensed under **[GNU GPL v3.0](LICENSE)**. See [NOTICE.md](NOTICE.md) for disclaimers and full third-party license details.
+
+### Community Contributors
+- **[@bblabu123](https://github.com/bblabu123)** (GPL-3.0): Contributed the **R21 3rd-party lens burst unlock engine** integrated since `V2.50` (`src/unified/cp_r21/`).
+- **[@madcat129](https://github.com/madcat129)** (GPL-3.0): Contributed the **experimental macOS launcher, libusb transport layer, and offline test suite** (`A1-Tool.command`, `mac/`).
+
+### Open-Source Projects & References
+- **[Pilot](https://github.com/Himpq/Pilot)** ([@Himpq](https://github.com/Himpq), GPL-3.0): Origin of the UIPC v4 runtime CP patching protocol in `src/stage1/cp_uipc_v4/`, adapted here for original ILCE-1 4.00.
+- **[Dragoonegg/Sony-A1-Shutter-Sound](https://github.com/Dragoonegg/Sony-A1-Shutter-Sound)**: Public documentation referenced for custom electronic shutter sound API research (independently implemented here).
+- **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)** (MIT): Pinned Sony USB service channel protocol layer vendored under `tools/vendor/pmca/`.
+- **[PyUSB](https://github.com/pyusb/pyusb)**, **[libusb / libusb-package](https://libusb.info/)**, **[PyCryptodomex](https://www.pycryptodome.org/)**, and **[Zig](https://ziglang.org/)**: Cross-platform USB transport, authentication cryptography, and ARM32/AArch64 cross-compilation toolchain.
+
+### Testing & Feedback
+- Thanks to everyone who tested builds on physical ILCE-1 cameras, shared runtime logs, and reported bugs or suggestions in [GitHub Issues](https://github.com/Abyjon/Sony-A1-Plugin/issues).
