@@ -78,22 +78,43 @@ static inline void atomic_or(volatile uint32_t *addr, uint32_t mask) {
         : "cc", "memory");
 }
 
+static void flush_range(uint32_t va, uint32_t bytes);
+
+/* Bounded SMP lock: never wedge CP forever if the owner dies mid-critical-section.
+ * After ~16.7M retries (~100-300 ms) force-reclaim once and latch FAULT_FROZEN so
+ * the stage hook degrades to stock passthrough instead of hanging the camera. */
 __attribute__((noinline))
 static void spin_lock(volatile uint32_t *lock) {
-    uint32_t tmp, status;
+    uint32_t tmp, status, left = 0x01000000u;
     __asm__ volatile(
         "1:\n\t"
-        "ldrex %0, [%2]\n\t"
+        "ldrex %0, [%3]\n\t"
         "cmp   %0, #0\n\t"
-        "bne   1b\n\t"
+        "bne   2f\n\t"
         "mov   %0, #1\n\t"
-        "strex %1, %0, [%2]\n\t"
+        "strex %1, %0, [%3]\n\t"
         "cmp   %1, #0\n\t"
+        "beq   3f\n\t"
+        "2:\n\t"
+        "subs  %2, %2, #1\n\t"
         "bne   1b\n\t"
+        "mov   %1, #1\n\t"
+        "mov   %0, #1\n\t"
+        "str   %0, [%3]\n\t"
         "dmb   ish\n\t"
-        : "=&r"(tmp), "=&r"(status)
+        "b     4f\n\t"
+        "3:\n\t"
+        "mov   %1, #0\n\t"
+        "dmb   ish\n\t"
+        "4:\n\t"
+        : "=&r"(tmp), "=&r"(status), "+r"(left)
         : "r"(lock)
         : "cc", "memory");
+    if (status) {
+        lock[1] = CP_ST_FAULT_FROZEN; /* active_state */
+        lock[27] = CP_ERR_LOCK_TIMEOUT; /* last_err_code */
+        flush_range(PRECAP_CTRL_VA, 256u);
+    }
 }
 
 static inline void spin_unlock(volatile uint32_t *lock) {
@@ -261,6 +282,15 @@ static uint32_t evict_one_frame(volatile PrecapCtrl *c, const PrecapSlot *s, uin
     if (!ptr_ok(s->w_ptr, 0x28u) || !ptr_ok(s->j_ptr, 0x62F0u)) {
         record_fault(c, CP_ERR_BAD_PTR, s->w_ptr, s);
         return CP_ERR_BAD_PTR;
+    }
+    /* Re-check the live frame still matches the 6->7 snapshot before touching any
+     * stock ticket/mask/RAW/J/W handle. Prevents double- or stale-release if the
+     * stock pipeline recycled/mutated this frame while it sat in the CP ring. */
+    if (rd_u32(s->w_ptr) != s->j_ptr ||
+        rd_u32(s->j_ptr + 0x56F0u) != s->raw_h ||
+        rd_u32(s->j_ptr + 0x5738u) != s->meta_h) {
+        record_fault(c, CP_ERR_STALE_SLOT, s->exp_idx, s);
+        return CP_ERR_STALE_SLOT;
     }
 
     /* 1. Verify & pop exact (gid, exp_idx) ticket from Q0:
