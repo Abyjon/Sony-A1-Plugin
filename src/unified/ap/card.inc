@@ -55,6 +55,20 @@ int a1_card_input(const char *name,void *out,u32 limit){
     return -1;
 }
 static u32 ext_seen;
+/* For copyback.c, which runs on its own thread. Plain reads only. */
+int a1_card_quiet(void){
+    u32 rec=fl_rd_prop_u32(FL_RVA_PROP_MOVIE_REC_STAT),state=fl_rd_prop_u32(FL_RVA_PROP_MOVIE_REC_ST);
+    return g_appfw_base && !g_test_mode && !__atomic_load_n(&g_fl_suspended,__ATOMIC_ACQUIRE) && !g_wake_pending &&
+       !uprecap_is_busy() && !fl_rd_prop_u32(FL_RVA_PROP_SUSPENDING) && !fl_rd_prop_u32(FL_RVA_PROP_POWER_OFF) &&
+       !fl_rd_prop_u32(FL_RVA_PROP_STILL_SHOOT) && (!rec || rec==4) && (!state || state==2);
+}
+u32 a1_settings_rev(void){return __atomic_load_n(&settings_rev,__ATOMIC_ACQUIRE);}
+/* Each mount gives a card the next drive letter. Without this, settings stop being
+   saved after a format, because only the original letter or A and B are accepted. */
+void a1_card_moved(u32 from,u32 to){
+    if(ext_drive && ext_drive!=(u8)from)return; /* settings live on the other card */
+    g_fl_card_drv=(u8)to;ext_drive=(u8)to;
+}
 static const char *ext_file(u32 i){static const char *const names[]={"A1EX5A.CFG","A1EX5B.CFG","A1EXTA.CFG","A1EXTB.CFG","A1EX2A.CFG","A1EX2B.CFG","A1EX3A.CFG","A1EX3B.CFG","A1EX4A.CFG","A1EX4B.CFG"};return names[i];}
 /* Only a confirmed sound command may read its own file before leaving
    the menu. Keep the settings and FL paths restricted to live view. */
@@ -91,7 +105,7 @@ __attribute__((noinline)) int ext_read(u32 i,void *buf,u32 len){
     memcpy(buf,raw,len);
     return 1;
 }
-__attribute__((noinline)) int ext_replace(u32 i,const void *buf,u32 len){
+static int ext_replace_file(u32 i,const void *buf,u32 len){
     fl_fsys_open_fn fo=(fl_fsys_open_fn)dlsym(RTLD_DEFAULT,"Fsys_Open");
     fl_fsys_write_fn fw=(fl_fsys_write_fn)dlsym(RTLD_DEFAULT,"Fsys_Write");
     fl_fsys_close_fn fc=(fl_fsys_close_fn)dlsym(RTLD_DEFAULT,"Fsys_Close");
@@ -108,4 +122,10 @@ __attribute__((noinline)) int ext_replace(u32 i,const void *buf,u32 len){
     if((ext_seen&(1u<<i)) && rm(dst)){(void)rm(tmp);return 0;}
     if(rn(tmp,ext_file(i))){(void)rm(tmp);return 0;}
     return 1;
+}
+__attribute__((noinline)) int ext_replace(u32 i,const void *buf,u32 len){
+    __atomic_fetch_add(&settings_rev,1u,__ATOMIC_ACQ_REL);
+    int ok=ext_replace_file(i,buf,len);
+    __atomic_fetch_add(&settings_rev,1u,__ATOMIC_ACQ_REL);
+    return ok;
 }

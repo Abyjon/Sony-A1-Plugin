@@ -671,6 +671,8 @@ def build_ap_plugin(zig: Path, out: Path, cache: Path) -> Path:
         ("unified_precap",    AP_DIR / "unified_precap.c",    ["-Os", "-Wall", "-Wextra"]),
         ("unified_ai",        AP_DIR / "unified_ai.c",        ["-Os", "-Wall", "-Wextra"]),
         ("unified_fl23",      AP_DIR / "unified_fl23.c",      ["-Oz", "-Wall", "-Wextra", "-Werror"]),
+        ("copyback",          AP_DIR / "copyback.c",          ["-Os", "-Wall", "-Wextra", "-Werror"]),
+        ("copyback_ap",       AP_DIR / "copyback_ap.c",       ["-Os", "-Wall", "-Wextra", "-Werror"]),
     ]
     objs: dict[str, Path] = {}
     for stem, src, extra in ap_units:
@@ -710,6 +712,8 @@ def build_ap_plugin(zig: Path, out: Path, cache: Path) -> Path:
         objs["local_integrity"],
         objs["interp_core"],
         fl_ui_obj,
+        objs["copyback"],
+        objs["copyback_ap"],
     ]
     out_so = out / "A1PLUGIN.SO"
     run_zig(
