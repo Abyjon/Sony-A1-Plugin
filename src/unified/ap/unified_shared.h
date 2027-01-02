@@ -139,6 +139,9 @@ void uprecap_on_menu_toggle(u64 now_ns);
 int  uprecap_is_busy(void);
 int  uprecap_is_card_mode(void);
 
+/* Provided by copyback_ap.c: writes the plugin back after a format while Keep Ext on Format is On */
+void a1_copyback_start(void);
+
 /* Provided by unified_ai.c */
 int  uai_boot_init(u64 appfw_base, u64 libobj_base, int card_mode, int test_mode);
 int  uai_cp_ensure_installed(void);

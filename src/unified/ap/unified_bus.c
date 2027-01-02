@@ -744,9 +744,10 @@ static int pc_notice(const UnifiedHudBox *b) {
 }
 #include "notice.inc"
 #include "extra_hud.inc"
+#include "model_notice.inc"
 static void hud_append_toast_pill(struct hud_rect_spec *rects, u32 *cnt,
                                   const UnifiedHudBox *b, u32 cw, u32 ch) {
-    if(a1_notice(rects,cnt,b,cw,ch))return;
+    if(model_notice(rects,cnt,b,cw,ch) || a1_notice(rects,cnt,b,cw,ch))return;
     struct hud_color4 col_border = b->toast_is_off ? (struct hud_color4){130u, 130u, 130u, 255u}
                                                    : (struct hud_color4){255u, 153u,   0u, 255u};
     struct hud_color4 col_bg     = { 18u,  18u,  20u, 235u};
@@ -1392,7 +1393,7 @@ static volatile u32 g_nr_snap_row_en = 0x3Fu;
 static volatile u64 g_nr_snap_opt_en = 0x007FFFFFu;
 static const    u32 g_nr_speed_vals[2] = { 0u, 2u }; /* 0=标准(192), 1=高精度(256); 极速(1) removed */
 static const    u32 g_nr_row_key[NR_ROWS] = {
-    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21, EXT_MIN, EXT_CLICK, EXT_LOOP, EXT_TIMER, EXT_SEC
+    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21, EXT_MIN, EXT_CLICK, EXT_LOOP, EXT_TIMER, EXT_SEC, EXT_KEEP
 };
 #include "preferences.inc"
 static volatile u32 g_nr_ui_lock     = 0u;
@@ -1420,6 +1421,7 @@ static void nr_v2_refresh_snapshot(void) {
     REL(g_nr_snap_idx[7],burst_choice);
     for(u32 r=8;r<NR_ROWS;r++)REL(g_nr_snap_idx[r],settings_get(g_nr_row_key[r]));
     rmask|=127u<<6;
+    if(keep_known())rmask|=1u<<13;
     REL(g_nr_snap_row_en, rmask);
 
     u64 omask = 0u;
@@ -1526,7 +1528,7 @@ static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
             u32 key = g_nr_row_key[row];
             u32 val = (key == V2_DURATION) ? durations[idx] : (key == V2_SPEED) ? g_nr_speed_vals[idx] : idx;
             ok = settings_set(key, val, cur_subj, now_ns);
-            if(ok)pref_mark(row,now_ns);
+            if(ok && key!=EXT_KEEP)pref_mark(row,now_ns);
             if(ok && key==EXT_CLICK && !test_mode)++a1_sound_menu_seq;
         }
         nr_v2_refresh_snapshot();
@@ -1565,6 +1567,25 @@ __attribute__((visibility("default"))) u32 unified_test_native_menu_poll_ack(u32
 __attribute__((visibility("default"))) u32 unified_test_native_menu_read_snap(u32 row) {
     return nr_v2_ui_get_idx(row);
 }
+/* Called on the copy-back thread, often while shooting. Shown once live view is idle. */
+static u32 models_dropped;
+void a1_model_dropped(u32 group){if(group<7u)(void)__atomic_or_fetch(&models_dropped,1u<<group,__ATOMIC_ACQ_REL);}
+static u32 keep_refused;
+void a1_keep_refused(u32 reason){__atomic_store_n(&keep_refused,reason,__ATOMIC_RELEASE);}
+static void show_keep_notice(u64 now_ns,int test_mode){
+    u32 why=__atomic_load_n(&keep_refused,__ATOMIC_ACQUIRE)?__atomic_exchange_n(&keep_refused,0u,__ATOMIC_ACQ_REL):0u;
+    if(why){
+        const char text[4]={'K','E','P',(char)('0'+why)};
+        uhud_show_toast4(text,1u,now_ns,test_mode);
+        g_toast_expire_ns=now_ns+4000000000ull;
+        return;
+    }
+    u32 mask=__atomic_load_n(&models_dropped,__ATOMIC_ACQUIRE)?__atomic_exchange_n(&models_dropped,0u,__ATOMIC_ACQ_REL):0u;
+    if(!mask)return;
+    const char text[4]={'M','D','L',(char)mask};
+    uhud_show_toast4(text,1u,now_ns,test_mode);
+    g_toast_expire_ns=now_ns+4000000000ull;
+}
 void umenu_poll(int s1, int s2, int c_key, int live_view, int shooting_now,
                 u32 cur_subj, u64 now_ns, int test_mode) {
     nr_v2_owner_tick(cur_subj, now_ns, test_mode);
@@ -1573,6 +1594,7 @@ void umenu_poll(int s1, int s2, int c_key, int live_view, int shooting_now,
     }
     if (g_hb.toast_on && (!live_view || now_ns >= g_toast_expire_ns))
         uhud_clear_toast();
+    if (live_view && !s1 && !s2 && !shooting_now && !g_hb.toast_on && uhud_is_hooked()) show_keep_notice(now_ns,test_mode);
     if (live_view) uai_on_sony_subj_conflict_check(cur_subj, now_ns);
     if (!live_view || s1 || s2 || shooting_now || g_um_c_down == 2) {
         g_um_c_down = c_key ? 2u : 0u;

@@ -83,6 +83,7 @@ NOR_BKP_FILES = {
 
 CL_ADMIN_REPORT = b"../../tmp_wbshd/a1-cl-admin.txt"
 CL_CARD_LOG = b"../../tmp_wbshd/a1cardload.log"
+KEEP_EXT_LOG = b"../../tmp_wbshd/a1-keepext.log"
 
 PRECAP_LOG = b"../../tmp_wbshd/a1-cp-precap-log.bin"
 PRECAP_STATUS = b"../../tmp_wbshd/a1-cp-precap-status.bin"
@@ -608,11 +609,12 @@ def cmd_toggle_card_off(drive_str: str, disable: bool) -> int:
 
 def cmd_fetch_log() -> int:
     sdir = make_session_dir("fetch-log")
-    readable = {PRECAP_LOG, PRECAP_STATUS, CL_CARD_LOG, AI_STEP3_STATUS}
+    readable = {PRECAP_LOG, PRECAP_STATUS, CL_CARD_LOG, KEEP_EXT_LOG, AI_STEP3_STATUS}
     with transport.live_camera() as cam:
         cf = transport.CameraFiles(cam, readable=readable, deletable=set())
         cf.preflight_ilce1_400()
         card_log = cf.read(CL_CARD_LOG)
+        keep_log = cf.read(KEEP_EXT_LOG)
         ap_log = cf.read(PRECAP_LOG)
         cp_stat = cf.read(PRECAP_STATUS)
         ai_stat = cf.read(AI_STEP3_STATUS)
@@ -621,6 +623,11 @@ def cmd_fetch_log() -> int:
         (sdir / "a1cardload.log").write_bytes(card_log)
         print("---- /tmp_wbshd/a1cardload.log ----")
         print(card_log.decode("utf-8", errors="replace").strip())
+
+    if keep_log is not None:
+        (sdir / "a1-keepext.log").write_bytes(keep_log)
+        print("---- /tmp_wbshd/a1-keepext.log ----")
+        print(keep_log.decode("utf-8", errors="replace").strip())
 
     if ap_log is not None:
         (sdir / "a1-cp-precap-log.bin").write_bytes(ap_log)

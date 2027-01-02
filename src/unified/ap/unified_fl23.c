@@ -1034,6 +1034,7 @@ static u8 g_fl_card_drv = 0u;
 static u32 readable_slots;
 static u8 save_drive;
 static int during_save;
+static u32 settings_rev; /* odd while either writer is replacing a settings file */
 
 static void fl_build_slot_path(char out[32], u8 drv, const char *name) {
     out[0] = (char)drv;
@@ -1125,10 +1126,17 @@ static int fl_storage_replace_sync(void *ctx, u32 slot, const FlRecord *rec) {
     return 1;
 }
 
+static int fl_storage_replace(void *ctx, u32 slot, const FlRecord *rec) {
+    __atomic_fetch_add(&settings_rev, 1u, __ATOMIC_ACQ_REL);
+    int ok = fl_storage_replace_sync(ctx, slot, rec);
+    __atomic_fetch_add(&settings_rev, 1u, __ATOMIC_ACQ_REL);
+    return ok;
+}
+
 static const FlStorage g_fl_storage = {
     .ctx          = 0,
     .read         = fl_storage_read,
-    .replace_sync = fl_storage_replace_sync,
+    .replace_sync = fl_storage_replace,
 };
 
 /* ==================== libObj.so UXC Bank Locator & FlRegistry ==================== */

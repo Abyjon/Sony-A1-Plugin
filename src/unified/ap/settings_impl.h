@@ -4,6 +4,13 @@
 #define EXT_TIMER 13u
 #define EXT_MIN 14u
 #define EXT_SEC 15u
+/* Keep Ext on Format. Saved as a file on the card by copyback.c, not in the settings record.
+   2: not known yet, so the row is greyed out. */
+#define EXT_KEEP 16u
+static u32 keep_ext=2;
+u32 a1_keep_wanted(void){return __atomic_load_n(&keep_ext,__ATOMIC_ACQUIRE)==1u;}
+void a1_keep_set(u32 on){__atomic_store_n(&keep_ext,on,__ATOMIC_RELEASE);}
+static int keep_known(void){return __atomic_load_n(&keep_ext,__ATOMIC_ACQUIRE)<2u;}
 u32 a1_timer_on, a1_bulb_choice=900, a1_sound_choice, a1_loop_choice=1, a1_sound_menu_seq;
 #define EXT_R21 9u
 static u32 burst_choice=1u;extern int r30_allow(u32);extern int r30_request(u32);
@@ -12,6 +19,7 @@ u32 ext_trigger=2;
 #include "unified_settings_api.h"
 __attribute__((used,noinline)) static u32 settings_get(u32 k){
  switch(k){
+ case EXT_KEEP:return a1_keep_wanted();
  case EXT_TIMER:return a1_timer_on;
  case EXT_MIN:return a1_bulb_choice/60;
  case EXT_SEC:return a1_bulb_choice%60;
@@ -37,6 +45,7 @@ __attribute__((used,noinline)) static int settings_allowed(u32 k,u32 v){
     u32 m=a1_bulb_choice/60;
     return v<60 && (m || v>=2) && (m<15 || !v);
  }
+ if(k==EXT_KEEP)return v<=1 && keep_known();
  if(k==EXT_CLICK)return v<=4;
  if(k==EXT_TIMER||k==EXT_LOOP)return v<=1;
  if(k==EXT_R21)return v==1u || (!v && r30_allow(0));
@@ -57,6 +66,7 @@ __attribute__((used,noinline)) static int settings_set(u32 k,u32 v,u32 subj,uint
  if(!settings_allowed(k,v))return 0;
  if(settings_get(k)==v)return 1;
  switch(k){
+ case EXT_KEEP:a1_keep_set(v);break;
  case EXT_TIMER:a1_timer_on=v;break;
  case EXT_MIN:{
     u32 s=60*v+a1_bulb_choice%60;

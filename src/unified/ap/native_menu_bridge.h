@@ -22,8 +22,8 @@ typedef struct {
 } A1NativeMenuOps;
 
 enum {
-    NR_ROWS        = 13,
-    NR_CHOICES     = 113,
+    NR_ROWS        = 14,
+    NR_CHOICES     = 115,
     NR_FIRST_ITEM  = 1436,
     NR_FIRST_OPT   = 5204,
     NR_GROUP_ID    = 63,
@@ -35,8 +35,8 @@ enum {
     NR_RID_BASE    = 0x02FFFF10u,
     NR_RID_GROUP   = NR_RID_BASE,
     NR_RID_TITLE0  = NR_RID_BASE + 1u,
-    NR_RID_OPT0    = NR_RID_BASE + 14u,
-    NR_RID_END     = NR_RID_BASE + 127u,
+    NR_RID_OPT0    = NR_RID_BASE + 15u,
+    NR_RID_END     = NR_RID_BASE + 130u,
 
     /* ILCE-1 4.00 appFw.so ELF RVAs (SHA-256 3363623b...). */
     NR_RVA_PLT_LO          = 0x01360fe0u,
@@ -122,8 +122,8 @@ typedef struct { uint32_t option, owner; } NrParent;
 typedef struct { uint32_t u[48]; } NrRow;
 typedef struct { uint32_t u[44]; } NrOption;
 
-static const uint32_t g_nr_row_sizes[NR_ROWS] = { 6, 2, 9, 2, 2, 2, 3, 2, 16, 5, 2, 2, 60 };
-static const uint32_t g_nr_row_base[NR_ROWS + 1] = { 0, 6, 8, 17, 19, 21, 23, 26, 28, 44, 49, 51, 53, 113 };
+static const uint32_t g_nr_row_sizes[NR_ROWS] = { 6, 2, 9, 2, 2, 2, 3, 2, 16, 5, 2, 2, 60, 2 };
+static const uint32_t g_nr_row_base[NR_ROWS + 1] = { 0, 6, 8, 17, 19, 21, 23, 26, 28, 44, 49, 51, 53, 113, 115 };
 
 static const char *const g_nr_str_zh[] = {
     "\xe6\x89\xa9\xe5\xb1\x95\xe8\xae\xbe\xe7\xbd\xae",
@@ -140,6 +140,7 @@ static const char *const g_nr_str_zh[] = {
     "组内循环回放",
     "B门定时",
     "B门时长(秒)",
+    "格式化后保留扩展",
     "\xe5\x85\xb3\xe9\x97\xad",
     "0.1\xe7\xa7\x92",
     "0.3\xe7\xa7\x92",
@@ -253,6 +254,8 @@ static const char *const g_nr_str_zh[] = {
     "57 s",
     "58 s",
     "59 s",
+    "关",
+    "开",
 };
 
 static const char *const g_nr_str_en[] = {
@@ -270,6 +273,7 @@ static const char *const g_nr_str_en[] = {
     "Loop in Group",
     "BULB Timer",
     "BULB Seconds",
+    "Keep Ext on Format",
     "Off",
     "0.1s",
     "0.3s",
@@ -383,6 +387,8 @@ static const char *const g_nr_str_en[] = {
     "57 s",
     "58 s",
     "59 s",
+    "Off",
+    "On",
 };
 
 /* UTF-8, in exactly the same private RID order as the other two tables. */
@@ -401,6 +407,7 @@ static const char *const g_nr_str_ja[] = {
     "グループ内ループ",
     "バルブタイマー",
     "バルブ時間(秒)",
+    "初期化後も拡張保持",
     "切",
     "0.1秒",
     "0.3秒",
@@ -514,6 +521,8 @@ static const char *const g_nr_str_ja[] = {
     "57 s",
     "58 s",
     "59 s",
+    "切",
+    "入",
 };
 _Static_assert(sizeof(g_nr_str_ja) / sizeof(g_nr_str_ja[0]) == NR_RID_END-NR_RID_BASE,
                "Japanese table must cover every private RID");
@@ -523,6 +532,9 @@ static NrRow    g_nr_rows[NR_ROWS] __attribute__((aligned(16)));
 static NrOption g_nr_opts[NR_CHOICES] __attribute__((aligned(16)));
 static NrPair   g_nr_item_pairs[NR_ROWS];
 _Static_assert(NR_FIRST_OPT > 5203, "FL aliases");
+_Static_assert(NR_RID_OPT0 == NR_RID_TITLE0 + NR_ROWS && NR_RID_END == NR_RID_OPT0 + NR_CHOICES, "private RIDs");
+_Static_assert(sizeof(g_nr_str_zh) == sizeof(g_nr_str_ja) && sizeof(g_nr_str_en) == sizeof(g_nr_str_ja), "string tables");
+_Static_assert(16u + NR_ROWS * 24u <= 568u, "menu group size");
 static NrPair   g_nr_opt_pairs[NR_CHOICES];
 static NrParent g_nr_parents[NR_CHOICES];
 
@@ -737,12 +749,13 @@ NR_ROW_CB(9)
 NR_ROW_CB(10)
 NR_ROW_CB(11)
 NR_ROW_CB(12)
+NR_ROW_CB(13)
 #undef NR_ROW_CB
 
-static const nr_get_fn g_nr_en_fns[NR_ROWS]  = { nr_en_0,  nr_en_1,  nr_en_2,  nr_en_3,  nr_en_4,  nr_en_5, nr_en_6, nr_en_7, nr_en_8, nr_en_9, nr_en_10, nr_en_11, nr_en_12 };
-static const nr_get_fn g_nr_get_fns[NR_ROWS] = { nr_get_0, nr_get_1, nr_get_2, nr_get_3, nr_get_4, nr_get_5, nr_get_6, nr_get_7, nr_get_8, nr_get_9, nr_get_10, nr_get_11, nr_get_12 };
-static const nr_set_fn g_nr_set_fns[NR_ROWS] = { nr_set_0, nr_set_1, nr_set_2, nr_set_3, nr_set_4, nr_set_5, nr_set_6, nr_set_7, nr_set_8, nr_set_9, nr_set_10, nr_set_11, nr_set_12 };
-static const nr_set_fn g_nr_sel_fns[NR_ROWS] = { nr_sel_0, nr_sel_1, nr_sel_2, nr_sel_3, nr_sel_4, nr_sel_5, nr_sel_6, nr_sel_7, nr_sel_8, nr_sel_9, nr_sel_10, nr_sel_11, nr_sel_12 };
+static const nr_get_fn g_nr_en_fns[NR_ROWS]  = { nr_en_0,  nr_en_1,  nr_en_2,  nr_en_3,  nr_en_4,  nr_en_5, nr_en_6, nr_en_7, nr_en_8, nr_en_9, nr_en_10, nr_en_11, nr_en_12, nr_en_13 };
+static const nr_get_fn g_nr_get_fns[NR_ROWS] = { nr_get_0, nr_get_1, nr_get_2, nr_get_3, nr_get_4, nr_get_5, nr_get_6, nr_get_7, nr_get_8, nr_get_9, nr_get_10, nr_get_11, nr_get_12, nr_get_13 };
+static const nr_set_fn g_nr_set_fns[NR_ROWS] = { nr_set_0, nr_set_1, nr_set_2, nr_set_3, nr_set_4, nr_set_5, nr_set_6, nr_set_7, nr_set_8, nr_set_9, nr_set_10, nr_set_11, nr_set_12, nr_set_13 };
+static const nr_set_fn g_nr_sel_fns[NR_ROWS] = { nr_sel_0, nr_sel_1, nr_sel_2, nr_sel_3, nr_sel_4, nr_sel_5, nr_sel_6, nr_sel_7, nr_sel_8, nr_sel_9, nr_sel_10, nr_sel_11, nr_sel_12, nr_sel_13 };
 
 #define NR_OPT_CB(K, R, J) static uint32_t nr_oen_##K(void) { return nr_opt_en(R, J); }
 NR_OPT_CB(0,0,0)  NR_OPT_CB(1,0,1)  NR_OPT_CB(2,0,2)  NR_OPT_CB(3,0,3)  NR_OPT_CB(4,0,4)  NR_OPT_CB(5,0,5)
@@ -842,6 +855,8 @@ NR_OPT_CB(109,12,56)
 NR_OPT_CB(110,12,57)
 NR_OPT_CB(111,12,58)
 NR_OPT_CB(112,12,59)
+NR_OPT_CB(113,13,0)
+NR_OPT_CB(114,13,1)
 #undef NR_OPT_CB
 
 static const nr_get_fn g_nr_opt_en_fns[NR_CHOICES] = {
@@ -851,7 +866,7 @@ static const nr_get_fn g_nr_opt_en_fns[NR_CHOICES] = {
     nr_oen_14, nr_oen_15, nr_oen_16,
     nr_oen_17, nr_oen_18,
     nr_oen_19, nr_oen_20,
-    nr_oen_21, nr_oen_22, nr_oen_23, nr_oen_24, nr_oen_25, nr_oen_26, nr_oen_27, nr_oen_28, nr_oen_29, nr_oen_30, nr_oen_31, nr_oen_32, nr_oen_33, nr_oen_34, nr_oen_35, nr_oen_36, nr_oen_37, nr_oen_38, nr_oen_39, nr_oen_40, nr_oen_41, nr_oen_42, nr_oen_43, nr_oen_44, nr_oen_45, nr_oen_46, nr_oen_47, nr_oen_48, nr_oen_49, nr_oen_50, nr_oen_51, nr_oen_52, nr_oen_53, nr_oen_54, nr_oen_55, nr_oen_56, nr_oen_57, nr_oen_58, nr_oen_59, nr_oen_60, nr_oen_61, nr_oen_62, nr_oen_63, nr_oen_64, nr_oen_65, nr_oen_66, nr_oen_67, nr_oen_68, nr_oen_69, nr_oen_70, nr_oen_71, nr_oen_72, nr_oen_73, nr_oen_74, nr_oen_75, nr_oen_76, nr_oen_77, nr_oen_78, nr_oen_79, nr_oen_80, nr_oen_81, nr_oen_82, nr_oen_83, nr_oen_84, nr_oen_85, nr_oen_86, nr_oen_87, nr_oen_88, nr_oen_89, nr_oen_90, nr_oen_91, nr_oen_92, nr_oen_93, nr_oen_94, nr_oen_95, nr_oen_96, nr_oen_97, nr_oen_98, nr_oen_99, nr_oen_100, nr_oen_101, nr_oen_102, nr_oen_103, nr_oen_104, nr_oen_105, nr_oen_106, nr_oen_107, nr_oen_108, nr_oen_109, nr_oen_110, nr_oen_111, nr_oen_112,
+    nr_oen_21, nr_oen_22, nr_oen_23, nr_oen_24, nr_oen_25, nr_oen_26, nr_oen_27, nr_oen_28, nr_oen_29, nr_oen_30, nr_oen_31, nr_oen_32, nr_oen_33, nr_oen_34, nr_oen_35, nr_oen_36, nr_oen_37, nr_oen_38, nr_oen_39, nr_oen_40, nr_oen_41, nr_oen_42, nr_oen_43, nr_oen_44, nr_oen_45, nr_oen_46, nr_oen_47, nr_oen_48, nr_oen_49, nr_oen_50, nr_oen_51, nr_oen_52, nr_oen_53, nr_oen_54, nr_oen_55, nr_oen_56, nr_oen_57, nr_oen_58, nr_oen_59, nr_oen_60, nr_oen_61, nr_oen_62, nr_oen_63, nr_oen_64, nr_oen_65, nr_oen_66, nr_oen_67, nr_oen_68, nr_oen_69, nr_oen_70, nr_oen_71, nr_oen_72, nr_oen_73, nr_oen_74, nr_oen_75, nr_oen_76, nr_oen_77, nr_oen_78, nr_oen_79, nr_oen_80, nr_oen_81, nr_oen_82, nr_oen_83, nr_oen_84, nr_oen_85, nr_oen_86, nr_oen_87, nr_oen_88, nr_oen_89, nr_oen_90, nr_oen_91, nr_oen_92, nr_oen_93, nr_oen_94, nr_oen_95, nr_oen_96, nr_oen_97, nr_oen_98, nr_oen_99, nr_oen_100, nr_oen_101, nr_oen_102, nr_oen_103, nr_oen_104, nr_oen_105, nr_oen_106, nr_oen_107, nr_oen_108, nr_oen_109, nr_oen_110, nr_oen_111, nr_oen_112, nr_oen_113, nr_oen_114,
 };
 
 /* Patch a single 8-byte GOT data pointer in appFw.so's non-executable RW/RELRO segment.
@@ -987,7 +1002,7 @@ static int a1_native_menu_try_install_bases(uintptr_t appfw_base, uintptr_t libo
     nr_wr32(grp + 8u, NR_ROWS);
     for (uint32_t i = 0; i < NR_ROWS; i++) {
         uint8_t *item = grp + 16u + i * 24u;
-        static const u8 order[NR_ROWS]={0,6,1,2,3,4,5,7,11,8,12,9,10};
+        static const u8 order[NR_ROWS]={0,6,1,2,3,4,5,7,11,8,12,9,10,13};
         nr_wr32(item + 0u, NR_FIRST_ITEM + order[i]);
         memcpy(item + 8u, stock_tree + NR_EXTRA_OFF - 568u + 24u, 8u);
     }

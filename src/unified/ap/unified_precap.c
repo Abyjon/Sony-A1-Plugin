@@ -3098,6 +3098,7 @@ static int ap_core_init(u64 appfw_base, u64 libobj_base, u32 init_win_ms, int te
     (void)ufl23_cp_ensure_installed();
     if (!test_mode) {
         uai_start_thread();
+        if (g_card_mode) a1_copyback_start();
     }
 
     g_state = ST_WAIT_NEUTRAL;
