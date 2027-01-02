@@ -84,9 +84,10 @@ __attribute__((noinline)) int ext_read(u32 i,void *buf,u32 len){
     ext_seen&=~(1u<<i);
     if(fo(path,&h,FL_FSYS_READ_FLAG)||!h)return 0;
     ext_seen|=1u<<i;
-    u8 raw[69];
+    u8 raw[73];
     i32 got=fr(h,raw,sizeof raw);
-    if(fc(h)||got<0||len!=(i<2||i>=8?68:i>=6?64:52))return -1;
+    int len_ok=(i<2||i>=8)?(len==72||len==68):(len==(i>=6?64:52));
+    if(fc(h)||got<0||!len_ok)return -1;
     if((u32)got!=len)return 0;
     memcpy(buf,raw,len);
     return 1;
@@ -98,13 +99,13 @@ __attribute__((noinline)) int ext_replace(u32 i,const void *buf,u32 len){
     fl_fsys_flush_fn ff=(fl_fsys_flush_fn)dlsym(RTLD_DEFAULT,"Fsys_Flush");
     fl_fsys_rename_fn rn=(fl_fsys_rename_fn)dlsym(RTLD_DEFAULT,"Fsys_Rename");
     fl_fsys_remove_fn rm=(fl_fsys_remove_fn)dlsym(RTLD_DEFAULT,"Fsys_Remove");
-    if(!fo||!fw||!fc||!ff||!rn||!rm||i>1||len!=68||!ext_available())return 0;
+    if(!fo||!fw||!fc||!ff||!rn||!rm||i>1||(len!=72&&len!=68)||!ext_available())return 0;
     char tmp[32],dst[32];void *h=0;
     fl_build_slot_path(tmp,ext_drive,"A1EX5.TMP");
     fl_build_slot_path(dst,ext_drive,ext_file(i));
     if(fo(tmp,&h,FL_FSYS_WRITE_TRUNC_FLAG)||!h)return 0;
     i32 n=fw(h,buf,len),flush=ff(h),close=fc(h);
-    if(n!=68||flush||close||!ext_available()){(void)rm(tmp);return 0;}
+    if(n!=(i32)len||flush||close||!ext_available()){(void)rm(tmp);return 0;}
     if((ext_seen&(1u<<i)) && rm(dst)){(void)rm(tmp);return 0;}
     if(rn(tmp,ext_file(i))){(void)rm(tmp);return 0;}
     return 1;

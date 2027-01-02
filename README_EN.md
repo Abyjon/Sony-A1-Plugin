@@ -2,7 +2,7 @@
 
 [中文文档](README.md) · [Install Guide](docs/en/Install-Guide.md) · [Usage Guide](docs/en/Usage-Guide.md) · [Uninstall & Restore](docs/en/Uninstall-Guide.md) · [Troubleshooting](docs/en/Troubleshooting.md) · [Architecture](docs/en/Architecture.md) · [☕ Support (Ko-fi)](#support)
 
-A RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1, official firmware 4.00)**, adding 30 fps Pre-Capture, on-camera AI Subject Recognition, native FL2 / FL3 Creative Looks, 3rd-party lens burst unlock, an in-camera BULB timer (2–900 s), custom electronic shutter sounds, burst-group playback loop, AF-S / AF-C Full-Time DMF, Movie Animal/Bird Eye AF, and a native `MENU → Setup → Extension` menu — with card auto-loading, Suspend-to-RAM survival, normal USB transfer, and stock 4.00 restore tools.
+A RAM-resident expansion plugin for the **original Sony α1 (ILCE-1 Gen-1, official firmware 4.00)**, adding 30 fps Pre-Capture, on-camera AI Subject Recognition, native FL2 / FL3 Creative Looks, 3rd-party lens burst unlock, an in-camera BULB timer (2–900 s), custom electronic shutter sounds, burst-group playback loop, histogram-page digital level, AF-S / AF-C Full-Time DMF, Movie Animal/Bird Eye AF, and a native `MENU → Setup → Extension` menu — with card auto-loading, Suspend-to-RAM survival, normal USB transfer, and stock 4.00 restore tools.
 
 > **⚠️ Compatibility & Disclaimer**
 > - **Strictly for Sony ILCE-1 (Gen-1) Official Firmware 4.00 ONLY.** Not compatible with α1 II (ILCE-1M2), other Sony models, or other firmware versions. Every USB tool verifies the camera's exact `DeviceInfo.xml` SHA-256 before performing any operation and aborts on mismatch.
@@ -32,18 +32,23 @@ New in V2.60 — select `Original` or one of 4 WAV slots (`A1CLICK.WAV` / `A1CLI
 ### 4. Loop in Group (Playback)
 New in V2.60 — **`Loop in Group`** (default `On`) at the bottom of `Extension`: wraps first ↔ last on single-step navigation inside expanded burst groups.
 
-### 5. Native `FL2` / `FL3` Creative Looks
+### 5. Histogram-Page Digital Level
+Adds **`Histogram Level`** (default `Off`) to the Extension menu: when set to `On`, the histogram page also shows the stock **digital level gauge** (the same dial as the dedicated Level page), centred in both landscape and portrait without touching the live view or histogram; setting it back to `Off` restores stock behaviour immediately. The switch auto-saves with `A1EX5A/B.CFG`.
+
+- Only the firmware widget-visibility table is redirected (no `.text` writes) and the gauge's 26 px visual offset is compensated; on an unexpected `appFw.so` the patch fails closed and leaves stock behaviour intact.
+
+### 6. Native `FL2` / `FL3` Creative Looks
 Integrates directly into Sony's native **`MENU → Exposure/Color → Color/Tone → Creative Look`**, **`Fn` quick menu**, and **standby dials** (`VV2 ↔ FL ↔ FL2 ↔ FL3 ↔ IN`, preserving all 10 stock looks and 6 custom slots):
 - **Photo & Movie support**: Independent 8-parameter tuning, proper RAW/JPEG Creative Look EXIF (`FL2 / 22`, `FL3 / 23`), and playback look badges.
 - **Multi-language & orientation support**: Supports all 34 ILCE-1 4.00 system languages with portrait short-name fallbacks and dual landscape/portrait icon views.
 - **Persistence**: Saves settings to `A1FL23A.CFG` / `A1FL23B.CFG` on the card root (keep them when upgrading).
 
-### 6. Native Camera Menu (13 Rows / 113 Options)
-All 13 settings live inside Sony's native **`MENU → Setup → Extension`** menu (Group `13 Extension`, below `12 Setup Option`) and **auto-save to `A1EX5A.CFG` / `A1EX5B.CFG` on the card root** across battery-pull cold boots (automatically migrating older `A1EX2A/B.CFG` settings on upgrade). Simplified Chinese, Japanese, and readable English fallback are supported:
+### 7. Native Camera Menu (14 Rows / 115 Options)
+All 14 settings live inside Sony's native **`MENU → Setup → Extension`** menu (Group `13 Extension`, below `12 Setup Option`) and **auto-save to `A1EX5A.CFG` / `A1EX5B.CFG` on the card root** across battery-pull cold boots (automatically migrating older `A1EX2A/B.CFG` settings on upgrade). Simplified Chinese, Japanese, and readable English fallback are supported:
 
 ![ILCE-1 4.00 Setup → Extension in QEMU (English)](images/menu-extension-en.png)
 
-*Early native menu preview (V2.60 displays all 13 rows below in order).*
+*Early native menu preview (V2.60 displays all 14 rows below in order).*
 
 - **Pre-Capture** (`Off` / `0.1s` / `0.3s` / `0.5s` / `0.7s` / `1.0s`, default `Off` with `0.5s` preset)
 - **Pre-Cap Trigger** (`Half-press` / `AF-On Button` / `Both`, default `Both` — set camera `AF w/ Shutter = Off` when using `AF-On Button` only)
@@ -58,15 +63,16 @@ All 13 settings live inside Sony's native **`MENU → Setup → Extension`** men
 - **BULB Seconds** (`00 s` .. `59 s`, default `00 s`; valid total `2–900 s`)
 - **Shutter Sound** (`Original` / `A1CLICK.WAV` / `A1CLICK2.WAV` / `A1CLICK3.WAV` / `A1CLICK4.WAV`, default `Original`)
 - **Loop in Group** (`Off` / `On`, default `On`)
+- **Histogram Level** (`Off` / `On`, default `Off`) — shows the stock digital level on the histogram page, centred in both orientations
 
-### 7. 30 fps Still Pre-Capture
+### 8. 30 fps Still Pre-Capture
 - **Half-press or logical `AF-ON` to roll buffer, full-press to commit, release to cancel with zero card writes.**
 - **3-way trigger mode (`Pre-Cap Trigger`)**: Choose `Half-press`, `AF-On Button`, or `Both` (default); preserves `AF-ON` focus ownership when `AF w/ Shutter = Off`.
 - **Shutter AWB Lock fix**: Fixes the purple cast / zero-WB metadata issue (#5) when `Shutter AWB Lock` is active and Pre-Capture discards frame 0 before development.
 - **All 5 formats**: `RAW`, `RAW+JPEG`, `RAW+HEIF`, `JPEG`, `HEIF`.
 - **One-button C-key toggle & localized HUD banner**: The first unassigned custom button in **`C3 → C1 → C2 → C4`** order toggles Pre-Capture ON/OFF with a left-aligned localized status banner (33 languages + English fallback) and saves the choice.
 
-### 8. On-Camera AI Subject Recognition
+### 9. On-Camera AI Subject Recognition
 - **Bit-exact NEON engine speedup**: Hand-tuned reverse-packed NEON convolution, sparse scan, and lossless NEON nearest-neighbor sampler cut real-camera Cortex-A35 median inference time by **`36%–40%`** (`~66.9 ms / ~15 Hz` median, `45.95 ms / 21.8 Hz` peak) with zero changes to model weights or outputs.
 - **19 compact core models (`card-files/A1MODELS/`, 18.25 MiB total, identical to V2.00)**: Multi-class `Auto` (`A1YOLO2.BIN`) plus 6 dedicated V6 specialists (`Bird`, `Human`, `Animal`, `Insect`, `Plane`, `Car`) with local `L0` eye/head refinement.
 - **Portrait & Camera Rotation (`0° / 90° / 180° / 270°`)**: Reads hardware display orientation unconditionally, runs lossless 1:1 sliding-window rotation inference, un-rotates coordinates transparently to sensor space, and adapts `480×640` portrait HUD drawing.
@@ -94,12 +100,12 @@ All models run on the custom 3-thread Cortex-A35 NEON INT8 engine:
 - **`*_L0_V6.BIN` (6 files · `45 KB` each)**: Ultra-compact **14-layer INT8 local part/eye refiners** (`12.46 MMAC`, `96×96` crop from `L0`) refining head/eye (`Bird`/`Human`/`Animal`), head (`Insect`), nose/cockpit (`Plane`), or windshield/front (`Car`).
 - **`*_L0_FAST7.BIN` (6 files · `195 KB` each)**: Fast **16-layer INT8 single-window local verifiers** (`15.11 MMAC`, `96×96` crop around the previous box, center head without DFL/eye output), an order of magnitude lighter than full-frame detection for post-lock verification and distant-subject re-checks.
 
-### 9. AF-S / AF-C Full-Time DMF
+### 10. AF-S / AF-C Full-Time DMF
 - **AF-C**: Turning the focus ring clears the green box and pauses AF, then resumes AF `~0.50 s` after stopping.
 - **AF-S**: Works both idle and after focus lock (clears green box and holds manual focus until S1 release).
 - **Anti-bump entry deadzone**: Masks subtle `< 30 tick` (`~15°`) accidental touches before downstream AF handlers react, then gives direct `±1` stepping once engaged.
 
-### 10. Movie Animal / Bird Eye AF & Card Auto-Load
+### 11. Movie Animal / Bird Eye AF & Card Auto-Load
 - Unlocks Movie Animal and Bird Eye AF directly in Sony's native `Face/Eye Subject` menu.
 - **Upgrade without re-flashing**: Users who already installed Stage 1 + Card Auto-Loader (`v1.00–v2.50`) only need to update the memory card (`install-card`, or `--plugin-only` if upgrading from `v2.00–v2.50`) and perform one battery-pull cold boot.
 
