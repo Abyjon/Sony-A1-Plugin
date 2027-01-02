@@ -2059,6 +2059,19 @@ static int is_stock_capture_idle(void) {
     return 1;
 }
 
+/* A new pre-capture round must not overlap the previous committed round's SSR/card
+ * writeback. In that window CP eviction would race stock Q0/Gate7 tickets and expose
+ * short-lived J/W metadata to the manual release chain. Wait for all SSR writeback
+ * indicators to drain before arming another round. */
+static int is_ssr_writeback_idle(void) {
+    if (g_env.ssr == (u8 *)0) return 1;
+    if (load_u32((const u8 *)(g_env.ssr + SSR_OFF_SLOT1_WRITING)) != 0u) return 0;
+    if (load_u32((const u8 *)(g_env.ssr + SSR_OFF_SLOT2_WRITING)) != 0u) return 0;
+    if (load_u32((const u8 *)(g_env.ssr + SSR_OFF_CAP_REC_DELTA)) != 0u) return 0;
+    if (g_env.ssr[SSR_OFF_WAIT_FIRST] != 0u) return 0;
+    return 1;
+}
+
 static int read_key_idx(i32 idx);
 
 /* V1.68: Idempotent Runaway PC(8) Watchdog.
@@ -2377,9 +2390,9 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                 maybe_log_s1_block_unlocked(3u, rej);
                 return 0;
             }
-            /* V1.53: Allow starting next pre-capture round while previous committed round is still
-             * flushing to the card (slot1/2_writing > 0 or cap_rec_delta > 0); only gate on wait_first. */
-            if (g_env.ssr[SSR_OFF_WAIT_FIRST]) {
+            /* Never overlap a new pre-capture round with the previous round's SSR/card
+             * writeback: manual CP eviction must not race stock Q0/Gate 7 tickets. */
+            if (!is_ssr_writeback_idle()) {
                 lock_rel();
                 maybe_log_s1_block_unlocked(4u, rej);
                 return 0;

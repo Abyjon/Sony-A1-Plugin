@@ -158,6 +158,8 @@ enum {
     CP_ERR_UNEXPECTED_MASK = 9u,
     CP_ERR_NONZERO_5810    = 10u,
     CP_ERR_MISSING_HANDLES = 11u,
+    CP_ERR_LOCK_TIMEOUT    = 12u,
+    CP_ERR_STALE_SLOT      = 13u,
 };
 
 /* 256-byte Shared Control Block @ CP VA 0x0010C000
@@ -271,6 +273,11 @@ typedef struct __attribute__((packed, aligned(4))) {
 } PrecapDiagRec;
 
 _Static_assert(sizeof(PrecapCtrl) == 256, "PrecapCtrl must be 256 bytes");
+_Static_assert(__builtin_offsetof(PrecapCtrl, lock_word) == 0x20 &&
+               __builtin_offsetof(PrecapCtrl, active_state) == 0x24 &&
+               __builtin_offsetof(PrecapCtrl, evict_err_cnt) == 0x88 &&
+               __builtin_offsetof(PrecapCtrl, last_err_code) == 0x8C,
+               "spin_lock timeout ctrl offsets changed");
 _Static_assert(sizeof(PrecapSlot) == 64, "PrecapSlot must be 64 bytes");
 _Static_assert(sizeof(PrecapDiagRec) == 64, "PrecapDiagRec must be 64 bytes");
 

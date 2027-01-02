@@ -289,7 +289,6 @@ void p1s3_on_guide(uint32_t driver, uint32_t count, uint32_t batch_va, uint32_t 
     P1S3Header *hdr = HDR;
     if (hdr->magic != P1S3_MAGIC || rt_mode()) return;
 
-    hdr->guide_calls++;
     hdr->last_driver_ptr = driver;
 
     if (!va_ok(driver, 3u) || !va_ok(batch_va, 3u)) {
@@ -446,8 +445,16 @@ static NI uint32_t filter_ring(uint32_t real, uint32_t human) {
 
 uint32_t p1s3_filter_ring2(uint32_t a)  { return filter_ring(a, 0u); }
 uint32_t p1s3_filter_human(uint32_t a)  { return filter_ring(a, 1u); }
-uint32_t p1s3_get_ring2_latest(void)    { return filter_ring(P1S3_RING2_BASE_VA + 4u + 188u * rd32(P1S3_RING2_BASE_VA + P1S3_RING2_IDX_OFF), 0u); }
-uint32_t p1s3_get_human_latest(void)    { return filter_ring(P1S3_HUMAN_BASE_VA + 4u + 676u * rd32(P1S3_HUMAN_BASE_VA + P1S3_HUMAN_IDX_OFF), 1u); }
+/* P0: Ring2/HumanRing have exactly 8 slots. Mask the stock 3-bit ring index so a
+ * torn/out-of-range counter can never derive a slot pointer outside the real ring. */
+uint32_t p1s3_get_ring2_latest(void) {
+    uint32_t i = rd32(P1S3_RING2_BASE_VA + P1S3_RING2_IDX_OFF) & 7u;
+    return filter_ring(P1S3_RING2_BASE_VA + 4u + 188u * i, 0u);
+}
+uint32_t p1s3_get_human_latest(void) {
+    uint32_t i = rd32(P1S3_HUMAN_BASE_VA + P1S3_HUMAN_IDX_OFF) & 7u;
+    return filter_ring(P1S3_HUMAN_BASE_VA + 4u + 676u * i, 1u);
+}
 
 /* Return packed XYWH, or zero for bypass or H8 native containment. */
 /* Offsets in diag[lane] are stable even when a lane has never been used. */
