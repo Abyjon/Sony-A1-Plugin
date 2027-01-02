@@ -74,6 +74,11 @@ int ext_available(void){
     if(!ext_drive)ext_drive=drive;
     return drive && drive==ext_drive;
 }
+#if ENABLE_PTP_TURBO
+u8 ext_current_drive(void){
+    return ext_available() ? ext_drive : 0u;
+}
+#endif
 __attribute__((noinline)) int ext_read(u32 i,void *buf,u32 len){
     fl_fsys_open_fn fo=(fl_fsys_open_fn)dlsym(RTLD_DEFAULT,"Fsys_Open");
     fl_fsys_read_fn fr=(fl_fsys_read_fn)dlsym(RTLD_DEFAULT,"Fsys_Read");

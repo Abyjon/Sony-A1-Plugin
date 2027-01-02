@@ -637,11 +637,12 @@ def build_libdl_stub(zig: Path, out: Path, cache: Path) -> Path:
     return stub_so
 
 
-def build_ap_plugin(zig: Path, out: Path, cache: Path) -> Path:
+def build_ap_plugin(zig: Path, out: Path, cache: Path, ptp_turbo: bool = True) -> Path:
     target = ["-target", "aarch64-linux-gnu.2.25", "-mcpu=cortex_a35", "-mno-outline-atomics"]
     common = [
         "-fPIC", "-ffreestanding", "-fno-builtin", "-fno-strict-aliasing",
         "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-fvisibility=hidden",
+        f"-DENABLE_PTP_TURBO={1 if ptp_turbo else 0}",
     ]
     incs = [
         "-I", str(out),
@@ -672,6 +673,8 @@ def build_ap_plugin(zig: Path, out: Path, cache: Path) -> Path:
         ("unified_ai",        AP_DIR / "unified_ai.c",        ["-Os", "-Wall", "-Wextra"]),
         ("unified_fl23",      AP_DIR / "unified_fl23.c",      ["-Oz", "-Wall", "-Wextra", "-Werror"]),
     ]
+    if ptp_turbo:
+        ap_units.append(("unified_ptp_turbo", AP_DIR / "unified_ptp_turbo.c", ["-Os", "-Wall", "-Wextra", "-Werror"]))
     objs: dict[str, Path] = {}
     for stem, src, extra in ap_units:
         obj = out / f"{stem}.o"
@@ -699,6 +702,7 @@ def build_ap_plugin(zig: Path, out: Path, cache: Path) -> Path:
         objs["unified_bus"],
         objs["unified_precap"],
         objs["unified_ai"],
+        *( [objs["unified_ptp_turbo"]] if ptp_turbo else [] ),
         objs["det_adapter"],
         objs["yolo_engine"],
         objs["yolo_integrity"],
@@ -730,6 +734,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Build Sony-A1-Plugin V2.60 (A1PLUGIN.SO) from source")
     ap.add_argument("--zig", help="Path to zig binary (default: auto-detect from PATH or ZIG env)")
     ap.add_argument("--out", default=str(UNIFIED_DIR / "build"), help="Output directory (default: src/unified/build)")
+    ap.add_argument("--no-ptp-turbo", action="store_true", help="Build stock V2.60 without optional PC Remote PTP Turbo bridge (0x92F0/0x92F1)")
     args = ap.parse_args()
 
     zig = find_zig(args.zig)
@@ -760,7 +765,7 @@ def main() -> int:
     print(f"      {blobs_h.name} : {blobs_h.stat().st_size:,} B")
 
     print("[6/6] Compiling & linking AArch64 A1PLUGIN.SO...")
-    out_so = build_ap_plugin(zig, out, cache)
+    out_so = build_ap_plugin(zig, out, cache, ptp_turbo=not args.no_ptp_turbo)
     audit = audit_elf64_so(out_so)
     sha_line = f"{audit['sha256']}\n"
     out_sha = out / "A1PLUGIN.SHA"

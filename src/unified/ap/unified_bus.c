@@ -192,6 +192,19 @@ static inline void bus_unlock(void) {
     __atomic_clear(&g_bus_lock, __ATOMIC_RELEASE);
 }
 
+/* Serializes UIPC seq/status without holding g_bus_lock across wait intervals,
+ * so zero-copy H_MONI sen_dma_transfer NEVER stalls 12-16 ms behind UIPC polls!
+ * Strict lock order: uipc_lock -> bus_lock. */
+static volatile u32 g_uipc_lock = 0u;
+static inline void uipc_lock(void) {
+    while (__atomic_test_and_set(&g_uipc_lock, __ATOMIC_ACQUIRE)) {
+        __asm__ volatile("yield" ::: "memory");
+    }
+}
+static inline void uipc_unlock(void) {
+    __atomic_clear(&g_uipc_lock, __ATOMIC_RELEASE);
+}
+
 static dmm_alloc_fn    g_alloc   = 0;
 static dmm_free_fn     g_free    = 0;
 static sen_dma_fn      g_dma     = 0;
@@ -344,6 +357,21 @@ int ubus_dma_phys_to_buf_off(u64 src_phys, u32 lead, u8 *dst, u32 copy_bytes, u3
     return (rc == 0u) ? 1 : 0;
 }
 
+#if ENABLE_PTP_TURBO
+int ubus_dma_phys_to_phys(u64 src_phys, u64 dst_phys, u32 aligned_len) {
+    bus_lock();
+    if (!g_dma || aligned_len == 0u || (src_phys & 63ull) != 0ull ||
+        (dst_phys & 63ull) != 0ull || (aligned_len & 63u) != 0ull ||
+        dst_phys < 0x400000000ull || dst_phys + (u64)aligned_len > 0x500000000ull) {
+        bus_unlock();
+        return 0;
+    }
+    u32 rc = g_dma(0u, src_phys, dst_phys, aligned_len);
+    bus_unlock();
+    return (rc == 0u) ? 1 : 0;
+}
+#endif
+
 int ubus_dma_l0_crop_rows(u64 dma_base, u32 lead, u32 aligned_len, u32 col_off,
                           u32 row_bytes, u32 crop_row_bytes, u32 crop_h, u8 *out_crop) {
     bus_lock();
@@ -363,11 +391,35 @@ int ubus_dma_l0_crop_rows(u64 dma_base, u32 lead, u32 aligned_len, u32 col_off,
     return (rc == 0u) ? 1 : 0;
 }
 
-static int uipc_wait_status_locked(u32 seq, u32 *out_res) {
+/* Caller holds uipc_lock() (NOT bus_lock()). Only acquires bus_lock() for the ~50 us
+ * status DMA read so H_MONI zero-copy DMA runs freely between polls. */
+static int uipc_wait_status_uipc_locked(u32 seq, u32 *out_res) {
     u8 st[16];
+    u64 t0 = ubus_clock_ns(CLOCK_MONOTONIC);
+    for (u32 fast = 0u; fast < 24u; ++fast) {
+        bus_lock();
+        int rd_ok = read_cp_ro_locked(STAGE1_STATUS_VA, st, 16u);
+        bus_unlock();
+        if (rd_ok) {
+            if (rd_le32(st + 0u) == STAGE1_STATUS_MAGIC && rd_le32(st + 4u) == seq) {
+                if (out_res) *out_res = rd_le32(st + 8u);
+                return 0;
+            }
+        }
+        u64 now = ubus_clock_ns(CLOCK_MONOTONIC);
+        if (!now) break;
+        if (t0 && now >= t0 && (now - t0) >= 2000000ull) break;
+        u64 target = now + 80000ull;
+        while (ubus_clock_ns(CLOCK_MONOTONIC) < target) {
+            __asm__ volatile("yield" ::: "memory");
+        }
+    }
     for (u32 iter = 0u; iter < 500u; ++iter) {
         ubus_sleep_us(iter < 25u ? 200u : 1000u);
-        if (read_cp_ro_locked(STAGE1_STATUS_VA, st, 16u)) {
+        bus_lock();
+        int rd_ok = read_cp_ro_locked(STAGE1_STATUS_VA, st, 16u);
+        bus_unlock();
+        if (rd_ok) {
             if (rd_le32(st + 0u) == STAGE1_STATUS_MAGIC && rd_le32(st + 4u) == seq) {
                 if (out_res) *out_res = rd_le32(st + 8u);
                 return 0;
@@ -379,9 +431,11 @@ static int uipc_wait_status_locked(u32 seq, u32 *out_res) {
 
 int ubus_uipc_send_v4(u32 dst_va, const u8 *data, u32 size, u32 *out_res) {
     if (size > 512u) return -1;
+    uipc_lock();
     bus_lock();
     if (!g_valloc || !g_snd || !g_free_m || !g_mapped) {
         bus_unlock();
+        uipc_unlock();
         return -1;
     }
     u32 seq = ++g_uipc_seq;
@@ -390,6 +444,7 @@ int ubus_uipc_send_v4(u32 dst_va, const u8 *data, u32 size, u32 *out_res) {
     void *msg = 0;
     if (g_valloc(STAGE1_UIPC_ROUTE, &msg, msg_len, 1000) != 0 || !msg) {
         bus_unlock();
+        uipc_unlock();
         return -1;
     }
     if (g_set_src) g_set_src(msg, STAGE1_UIPC_ROUTE);
@@ -412,10 +467,12 @@ int ubus_uipc_send_v4(u32 dst_va, const u8 *data, u32 size, u32 *out_res) {
     if (g_snd(STAGE1_UIPC_ROUTE, msg) != 0) {
         (void)g_free_m(STAGE1_UIPC_ROUTE, msg);
         bus_unlock();
+        uipc_unlock();
         return -2;
     }
-    int rc = uipc_wait_status_locked(seq, out_res);
     bus_unlock();
+    int rc = uipc_wait_status_uipc_locked(seq, out_res);
+    uipc_unlock();
     return rc;
 }
 
@@ -443,9 +500,11 @@ int ubus_uipc_send_raw(const u8 *data, u32 size) {
 }
 
 int ubus_uipc_cas_u32(u32 dst_va, u32 old_val, u32 new_val, u32 *out_res) {
+    uipc_lock();
     bus_lock();
     if (!g_valloc || !g_snd || !g_free_m || !g_mapped) {
         bus_unlock();
+        uipc_unlock();
         return -1;
     }
     u32 seq = ++g_uipc_seq;
@@ -453,6 +512,7 @@ int ubus_uipc_cas_u32(u32 dst_va, u32 old_val, u32 new_val, u32 *out_res) {
     void *msg = 0;
     if (g_valloc(STAGE1_UIPC_ROUTE, &msg, 20u, 1000) != 0 || !msg) {
         bus_unlock();
+        uipc_unlock();
         return -1;
     }
     if (g_set_src) g_set_src(msg, STAGE1_UIPC_ROUTE);
@@ -468,10 +528,12 @@ int ubus_uipc_cas_u32(u32 dst_va, u32 old_val, u32 new_val, u32 *out_res) {
     if (g_snd(STAGE1_UIPC_ROUTE, msg) != 0) {
         (void)g_free_m(STAGE1_UIPC_ROUTE, msg);
         bus_unlock();
+        uipc_unlock();
         return -2;
     }
-    int rc = uipc_wait_status_locked(seq, out_res);
     bus_unlock();
+    int rc = uipc_wait_status_uipc_locked(seq, out_res);
+    uipc_unlock();
     return rc;
 }
 
@@ -1227,8 +1289,9 @@ static void uhud_poke_invalidate(int force) {
         __atomic_load_n(&g_hud_teardown_req, __ATOMIC_ACQUIRE)) return;
     u32 ticks = __atomic_load_n(&g_hud_ui_ticks, __ATOMIC_RELAXED);
     u64 now_ns = ubus_clock_ns(CLOCK_MONOTONIC);
+    u64 min_gap_ns = g_hb.ai.fast_on ? 10000000ull : 30000000ull;
     if (force || ticks == g_last_pub_ticks || now_ns < g_last_hud_inv_ns ||
-        (now_ns - g_last_hud_inv_ns) >= 30000000ull) {
+        (now_ns - g_last_hud_inv_ns) >= min_gap_ns) {
         g_obj_invalidate();
         __atomic_fetch_add(&g_hud_invalidates, 1u, __ATOMIC_RELAXED);
         g_last_hud_inv_ns = now_ns;
@@ -1381,6 +1444,7 @@ static int umenu_item_selectable(u32 idx) {
     return ((avail & (1u << cls)) != 0u) ? 1 : 0;
 }
 
+#include "unified_ptp_turbo.h"
 #include "settings_impl.h"
 #include "native_menu_bridge.h"
 #include "language.inc"
@@ -1393,6 +1457,9 @@ static volatile u64 g_nr_snap_opt_en = 0x007FFFFFu;
 static const    u32 g_nr_speed_vals[2] = { 0u, 2u }; /* 0=标准(192), 1=高精度(256); 极速(1) removed */
 static const    u32 g_nr_row_key[NR_ROWS] = {
     V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21, EXT_MIN, EXT_CLICK, EXT_LOOP, EXT_TIMER, EXT_SEC
+#if ENABLE_PTP_TURBO
+    , EXT_PTP_TURBO
+#endif
 };
 #include "preferences.inc"
 static volatile u32 g_nr_ui_lock     = 0u;
@@ -1419,7 +1486,7 @@ static void nr_v2_refresh_snapshot(void) {
     u32 rmask  = 1u | (has_ai << 1) | (ai_on ? 0x1Cu : 0u) | (1u << 5);
     REL(g_nr_snap_idx[7],burst_choice);
     for(u32 r=8;r<NR_ROWS;r++)REL(g_nr_snap_idx[r],settings_get(g_nr_row_key[r]));
-    rmask|=127u<<6;
+    rmask|=((1u<<(NR_ROWS-6u))-1u)<<6;
     REL(g_nr_snap_row_en, rmask);
 
     u64 omask = 0u;
@@ -1526,7 +1593,7 @@ static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
             u32 key = g_nr_row_key[row];
             u32 val = (key == V2_DURATION) ? durations[idx] : (key == V2_SPEED) ? g_nr_speed_vals[idx] : idx;
             ok = settings_set(key, val, cur_subj, now_ns);
-            if(ok)pref_mark(row,now_ns);
+            if(ok && row < 13u)pref_mark(row,now_ns);
             if(ok && key==EXT_CLICK && !test_mode)++a1_sound_menu_seq;
         }
         nr_v2_refresh_snapshot();
@@ -1570,6 +1637,7 @@ void umenu_poll(int s1, int s2, int c_key, int live_view, int shooting_now,
     nr_v2_owner_tick(cur_subj, now_ns, test_mode);
     if(!test_mode && g_nr_install_st>0 && live_view && !c_key && !s1 && !s2 && !shooting_now && !uprecap_is_busy()){
         pref_idle(cur_subj,now_ns);
+        uptp_pref_idle(now_ns);
     }
     if (g_hb.toast_on && (!live_view || now_ns >= g_toast_expire_ns))
         uhud_clear_toast();

@@ -34,6 +34,7 @@
 #include "detector_adapter.h"
 extern void p1_det_set_area_roi(int active, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t cx, uint16_t cy);
 #include "unified_shared.h"
+#include "unified_ptp_turbo.h"
 #include "orient_rot.h"
 
 _Static_assert(P1S3_CODE_VA == 0x0010B000u, "Unified AI CP code MUST live on Page 1 (0x0010B000)");
@@ -1584,10 +1585,21 @@ void uai_cp_uninstall_clean(void) {
 }
 
 
+static volatile u32 g_prop_lock = 0u;
+static inline void prop_lock(void) {
+    while (__atomic_test_and_set(&g_prop_lock, __ATOMIC_ACQUIRE)) {
+        __asm__ volatile("yield" ::: "memory");
+    }
+}
+static inline void prop_unlock(void) {
+    __atomic_clear(&g_prop_lock, __ATOMIC_RELEASE);
+}
+
 __attribute__((used,noinline)) static void send_cp_proposal_ex(u32 flags, u32 moni_seq, u64 cap_tick, u32 class_id,
                                 const P1AfSelection *sel, const P1DetResult *det,
                                 u16 ref_l1_w, u16 ref_l1_h, u16 ref_l0_w, u16 ref_l0_h,
                                 const P1S3RtExt *rt_ext) {
+    prop_lock();
     P1S3Proposal p;
     memset(&p, 0, sizeof(p));
     u32 res=99u;
@@ -1664,6 +1676,7 @@ failed:
         g_prop_uncertain=g_prop_active_on_cp=1;
         g_cur_rt_engaged=0;
         ++g_st.uipc_errs;
+        prop_unlock();
         return;
     }
     g_prop_commit=next;
@@ -1678,7 +1691,167 @@ failed:
         ++g_st.proposals_cleared;
         g_prop_active_on_cp = 0u;
     }
+    prop_unlock();
 }
+
+#if ENABLE_PTP_TURBO
+int uai_turbo_publish_proposal(u32 flags, u32 moni_seq, u64 cap_tick, u32 class_id,
+                               u16 af_kind, u16 af_score,
+                               u16 x0, u16 y0, u16 x1, u16 y1, u16 cx, u16 cy,
+                               u16 ref_l1_w, u16 ref_l1_h, u16 ref_l0_w, u16 ref_l0_h,
+                               int8_t step_x, int8_t step_y,
+                               u32 rt_gen, u32 rt_native_id, u32 rt_subject, int clear_only) {
+    if (!ubus_dma_is_ready()) return 0;
+    prop_lock();
+    P1S3Proposal p;
+    memset(&p, 0, sizeof(p));
+    u32 res = 99u;
+    if (g_prop_uncertain) {
+        if (uipc_send_v4(0u, 0, 0u, &res) || res != 7u || !read_cp_u32(P1S3_PUB_VA, &g_prop_commit)) {
+            ++g_st.uipc_errs;
+            prop_unlock();
+            return 0;
+        }
+        g_prop_uncertain = 0u;
+    }
+    u32 slot = (g_prop_commit ^ 1u) & 1u;
+    p.seq_guard = (g_prop_commit & ~1u) + 2u;
+    if (!p.seq_guard) p.seq_guard = 2u;
+    u32 next = p.seq_guard | slot;
+
+    if (!clear_only && flags != 0u) {
+        p.flags        = flags;
+        p.moni_seq     = moni_seq;
+        p.class_id     = class_id;
+        p.capture_tick = cap_tick;
+        p.af_kind      = af_kind;
+        p.af_score     = af_score;
+        p.af_cx        = cx;
+        p.af_cy        = cy;
+        p.af_x0        = x0;
+        p.af_y0        = y0;
+        p.af_x1        = x1;
+        p.af_y1        = y1;
+        p.guide_valid  = 1u;
+        p.guide_l1_x   = (u16)(cx >> 1);
+        p.guide_l1_y   = (u16)(cy >> 1);
+        p.ref_l1_w     = ref_l1_w;
+        p.ref_l1_h     = ref_l1_h;
+        p.ref_l0_w     = ref_l0_w;
+        p.ref_l0_h     = ref_l0_h;
+        p.step_x       = step_x;
+        p.step_y       = step_y;
+        if ((flags & P1S3_PF_RT) != 0u && rt_gen != 0u) {
+            p.rt.cp_generation = rt_gen;
+            p.rt.press         = 1u;
+            p.rt.subject       = rt_subject ? rt_subject : 1u;
+            p.rt.permit        = 1u;
+            p.rt.seal          = P1S3_RT_SEAL;
+            p.native_id        = rt_native_id;
+        }
+    } else {
+        p.ref_l1_w = ref_l1_w;
+        p.ref_l1_h = ref_l1_h;
+        p.ref_l0_w = ref_l0_w;
+        p.ref_l0_h = ref_l0_h;
+    }
+
+    if (uipc_send_v4(P1S3_PROP_VA + slot * P1S3_PROP_SIZE, (const u8 *)&p, sizeof(p), &res) || res ||
+        uipc_cas_u32(P1S3_PUB_VA, g_prop_commit, next, &res) || res) {
+        g_prop_uncertain = 1u;
+        g_prop_active_on_cp = 1u;
+        ++g_st.uipc_errs;
+        prop_unlock();
+        return 0;
+    }
+    g_prop_commit = next;
+    g_prop_active_on_cp = (!clear_only && flags != 0u) ? 1u : 0u;
+    prop_unlock();
+    return 1;
+}
+
+int uai_turbo_h10_is_armed(void) {
+    return g_h10_armed_on_cp ? 1 : 0;
+}
+
+/* Thread-safe Turbo bridge entry into CP Page 2 H10 Native STAPLE Re-Anchor / Lost-Rescue:
+ *   - When STAPLE is active and already inside the phone AI box: disarms H10 (zero thrashing).
+ *   - When STAPLE drifts outside the phone AI box: arms H10 TRAIN (200 ms cooldown on CP).
+ *   - When STAPLE is lost / dropped to green dots while S1 RT is held: arms H10 RESCUE/REVIVE! */
+int uai_turbo_h10_step(u32 rt_area_mode, u32 rt_active, u32 cp_generation,
+                       u16 raw_x, u16 raw_y, u64 cap_tick,
+                       u16 cx, u16 cy, u16 x0, u16 y0, u16 x1, u16 y1,
+                       u16 ref_w, u16 ref_h, int override_stock,
+                       int allow_revive, int disarm_only) {
+    prop_lock();
+    if (disarm_only || !g_cp_h10_installed || !rt_area_mode ||
+        ref_w != 640u || ref_h != 426u || !ubus_dma_is_ready()) {
+        h10_disarm_cp();
+        prop_unlock();
+        return 0;
+    }
+
+    int rescue = (!rt_active || !cp_generation) ? 1 : 0;
+    u32 bx0 = x0, by0 = y0;
+    u32 bx1 = (x1 > 640u) ? 640u : x1;
+    u32 by1 = (y1 > 426u) ? 426u : y1;
+    if (bx1 <= bx0 + 2u || by1 <= by0 + 2u) {
+        h10_disarm_cp();
+        prop_unlock();
+        return 0;
+    }
+    /* Match live-proven small-target IN_BOX hysteresis pad (+/-8 px on axes < 64 px) */
+    if ((bx1 - bx0) < 64u) {
+        bx0 = (bx0 > 8u) ? (bx0 - 8u) : 0u;
+        bx1 = (bx1 + 8u < 640u) ? (bx1 + 8u) : 640u;
+    }
+    if ((by1 - by0) < 64u) {
+        by0 = (by0 > 8u) ? (by0 - 8u) : 0u;
+        by1 = (by1 + 8u < 426u) ? (by1 + 8u) : 426u;
+    }
+
+    /* Event-driven drift gate: suppress H10 while native STAPLE is already inside the confirmed AI box */
+    if (!rescue && raw_x >= bx0 && raw_x <= bx1 && raw_y >= by0 && raw_y <= by1) {
+        h10_disarm_cp();
+        prop_unlock();
+        return 0;
+    }
+
+    u32 tcx = (cx >= 640u) ? 639u : cx;
+    u32 tcy = (cy >= 426u) ? 425u : cy;
+    u32 seq = ++g_h10_req_seq;
+    if (!seq) seq = ++g_h10_req_seq;
+
+    H10Ctrl req;
+    memset(&req, 0, 48u);
+    req.magic          = H10_MAGIC;
+    req.flags          = H10_CF_ENABLE |
+                         (override_stock ? H10_CF_OVERRIDE_STOCK : 0u) |
+                         (rescue ? H10_CF_RESCUE_LOST : 0u) |
+                         ((rescue && allow_revive) ? H10_CF_REVIVE_DROPPED : 0u);
+    req.req_seq        = seq;
+    req.cp_generation  = rescue ? 0u : cp_generation;
+    req.req_tick       = cap_tick;
+    req.cooldown_ticks = (u32)H10_DEFAULT_COOLDOWN_TICKS;
+    req.target_cx      = (u16)tcx;
+    req.target_cy      = (u16)tcy;
+    req.box_x0         = (u16)bx0;
+    req.box_y0         = (u16)by0;
+    req.box_x1         = (u16)bx1;
+    req.box_y1         = (u16)by1;
+    req.ref_w          = 640u;
+    req.ref_h          = 426u;
+    req.req_seq_commit = seq;
+
+    int ok = (uipc_write_buf(H10_CTRL_VA, (const u8 *)&req, 48u) == 0) ? 1 : 0;
+    if (ok) {
+        g_h10_armed_on_cp = 1u;
+        ++g_h10_ap_reqs;
+    }
+    prop_unlock();
+    return ok;
+}
+#endif
 
 static void send_cp_proposal(u32 flags, u32 moni_seq, u64 cap_tick, u32 class_id,
                              const P1AfSelection *sel, const P1DetResult *det,
@@ -4057,7 +4230,31 @@ int uai_r6_ready(void){
         return g_cp_installed_mask==0x1ffu && g_cp_h10_installed && g_cp_h10_install_rc==0 &&
             g_cp_ftdmf_hooks_mask==FTDMF_HOOK_MASK && g_cp_h10_l2_flipped;
     }
-int  uai_needs_dma_bus(void)      { return g_cp_h10_installed || (g_ai_booted && (g_ai_models_present || g_deferred_card_load || g_avail_class_mask != 0u)) ? 1 : 0; }
+int  uai_needs_dma_bus(void)      { return uptp_is_pc_remote_active() || g_cp_h10_installed || (g_ai_booted && (g_ai_models_present || g_deferred_card_load || g_avail_class_mask != 0u)) ? 1 : 0; }
+
+#if ENABLE_PTP_TURBO
+void uai_turbo_get_cam_diag(u32 *out_cp_ready, u32 *out_af_in_focus, u32 *out_s1_s2,
+                            u32 *out_focus_info, u32 *out_orient) {
+    if (out_cp_ready) *out_cp_ready = (g_cp_installed_mask == 0x1FFu) ? 1u : 0u;
+    if (out_af_in_focus || out_s1_s2 || out_focus_info || out_orient) {
+        u32 subj     = rd_prop_u32(PROP_SUBJ_DET_RVA);
+        u32 foc_dial = rd_prop_u32(PROP_FOCUS_MODE_DIAL_RVA);
+        u32 af_lock  = rd_prop_u32(PROP_AF_LOCK_STATUS_RVA);
+        u32 af_win   = rd_prop_u32(PROP_AF_WINDOW_TYPE_RVA);
+        u32 af_foc   = rd_prop_u32(PROP_AF_FOCUSING_STAT_RVA);
+        u32 shoot    = rd_prop_u32(PROP_STILL_SHOOT_STAT_RVA);
+        int s1_now   = (read_key_idx(g_idx_s1) || read_af_on_logical()) ? 1 : 0;
+        int sh_now   = (shoot != 0u && shoot != 0xFFFFFFFFu) ? 1 : 0;
+        if (out_s1_s2) *out_s1_s2 = (s1_now || sh_now) ? 1u : 0u;
+        if (out_af_in_focus) {
+            *out_af_in_focus = (af_win != 2u && af_lock == 1u &&
+                                (s1_now || sh_now || af_foc == 1u || af_foc == 2u)) ? 1u : 0u;
+        }
+        if (out_focus_info) *out_focus_info = ((foc_dial & 0xFFu) << 8) | (subj & 0xFFu);
+        if (out_orient) *out_orient = read_cam_orient();
+    }
+}
+#endif
 
 void uai_probe_card_now(void) {
     if(!g_test_mode){__atomic_store_n(&g_ai_reprobe_req,1,__ATOMIC_RELEASE);return;}
@@ -4665,6 +4862,9 @@ static u32 step3_step_once(void) {
         return 0u;
     }
     u64 now_ns = clock_ns(CLOCK_MONOTONIC);
+    if (uptp_is_turbo_client_active(now_ns)) {
+        return 0u;
+    }
 
     u32 u0 = rd_prop_u32_idx(PROP_USB_ACTIVE_FN_RVA, 0u);
     u32 u1 = rd_prop_u32_idx(PROP_USB_ACTIVE_FN_RVA, 1u);
@@ -5819,6 +6019,10 @@ static void *uai_coord_thread(void *arg) {
         }
 
         u64 start=clock_ns(CLOCK_MONOTONIC);
+        if (uptp_is_turbo_client_active(start)) {
+            uptp_service_async_af();
+            continue;
+        }
         u32 prev=g_last_inferred_seq;
         (void)step3_step_once();
         u32 fresh=prev!=g_last_inferred_seq;

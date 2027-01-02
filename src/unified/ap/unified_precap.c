@@ -40,6 +40,7 @@
 #include "button.h"
 #include "unified_shared.h"
 #include "unified_fl23.h"
+#include "unified_ptp_turbo.h"
 
 #define PRECAP_AP_MODE 1
 
@@ -1962,6 +1963,7 @@ static void finish_round_and_bypass_cp(u32 is_commit, int skip_snapshot, u64 t_n
 }
 
 static void finalize_and_uninstall(u32 reason) {
+    uptp_shutdown();
     if(actual && !ubus_dma_is_ready())(void)cp_dma_setup();
     pause30();
     umenu_detach();
@@ -2023,6 +2025,7 @@ static void enter_suspend_pause_unlocked(u32 pexit) {
        stop and revalidate after the existing wake settle and BYPASS acknowledgement. */
     ready_count=active=quiet=0;
     if(pexit==TERM_USB_REPLUG && (request||actual)) recheck30();
+    uptp_on_suspend();
     umenu_detach();
     ufl23_pause_for_suspend();
     uai_pause_for_suspend(1);
@@ -2156,6 +2159,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
     lock_rel();
 
     /* V1.68: Runaway PC(8) watchdog runs every tick on all non-recording states */
+    if (!g_test_mode) uptp_poll();
     if (a1_timer_live && a1_timer_poll(s2,t_now)) return 0;
     if (!a1_timer_live) runaway_pc_watchdog_unlocked(any_key, s2, t_now);
 
@@ -2177,7 +2181,8 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
         /* V1.59: Wake in BOTH Still (2=REC_STILL) and Movie/S&Q (3=REC_MOVIE) live-view!
          * Previously smode==2u only caused cameras waking from power-off/suspend directly in
          * Movie mode to stay stuck in ST_SUSPENDED after CP NOR cold-reload, losing CP P1/P2. */
-        if (pexit == 0u && psave == 0u && (smode == 2u || smode == 3u) && eesta == 1u && !usb_now) {
+        if (pexit == 0u && psave == 0u && (smode == 2u || smode == 3u) && eesta == 1u &&
+            (!usb_now || uptp_is_pc_remote_active())) {
             ++g_wake_clean_ticks;
             u32 need_ticks = g_test_mode ? 2u : AP_WAKE_SETTLE_TICKS;
             if (g_wake_clean_ticks >= need_ticks) {
@@ -2233,6 +2238,7 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
                     a1_after_wake();
                     uai_resume_from_suspend();
                     ufl23_resume_from_suspend();
+                    uptp_on_resume();
                     lock_acq();
                     g_s1_hold_active = 0u;
                     g_s1_rearm_fast = 0u;
@@ -2295,7 +2301,13 @@ static int step_monitor_once(int s1, int s2, int c_key, u64 t_now) {
             return 1;
         }
         if (usb_now && a1_armed)a1_disarm();
-        if (usb_now && g_usb_seen_unplugged) {
+        if (uptp_is_pc_remote_active() && !ubus_dma_is_ready()) {
+            if (cp_dma_setup()) {
+                (void)uipc_setup(t_now);
+                (void)uai_cp_ensure_installed();
+            }
+        }
+        if (usb_now && !uptp_is_pc_remote_active() && g_usb_seen_unplugged) {
             if (g_card_mode) {
                 /* V1.52 card-load mode: keep USB normal for photo transfer; NEVER uninstall!
                  * Enter zero-CP-traffic ST_SUSPENDED pause and auto-resume/reinstall on USB unplug. */
@@ -3097,6 +3109,7 @@ static int ap_core_init(u64 appfw_base, u64 libobj_base, u32 init_win_ms, int te
     ufl23_boot_init(appfw_base, libobj_base, (int)g_card_mode, test_mode);
     (void)ufl23_cp_ensure_installed();
     if (!test_mode) {
+        (void)uptp_init();
         uai_start_thread();
     }
 
