@@ -31,6 +31,15 @@ LOG_REC_NAMES = {
     1: "BEGIN", 2: "CP_INSTALLED", 3: "ROUND_START", 4: "COMMIT_SYNC",
     5: "EV2", 6: "BB_OUT", 7: "ROUND_END", 8: "KEY_ACTION",
     9: "CP_UNINSTALLED", 10: "ERROR", 11: "DONE", 12: "HUD_EVENT",
+    13: "CANCEL_DIAG", 14: "HL_STATE", 15: "PREF_STATE",
+}
+PREF_EV_NAMES = {
+    1: "IO_ERR", 2: "BLOCKED", 3: "GEN_RESYNC", 4: "WRITE_ERR",
+    5: "WRITE_OK", 6: "LOAD",
+}
+MENU_RES_NAMES = {
+    0: "SENT", 1: "UI_OK", 2: "UI_FAIL", 3: "UI_TIMEOUT",
+    4: "NO_OWNER", 5: "OWNER_OK", 6: "OWNER_FAIL",
 }
 HUD_ACT_NAMES = {
     1: "HOOK_INSTALLED", 2: "HOOK_SKIPPED", 3: "SPRITE_CREATED",
@@ -264,6 +273,36 @@ def decode_ap_log_bytes(raw: bytes) -> dict:
                 "canvas_wh": f"{cwh >> 16}x{cwh & 0xFFFF}", "swaps_rem": sr,
                 "detail": det, "ui_ticks": uit, "got_hooked": bool(gh),
             })
+        elif kind == 14 and size == 8:
+            st, rsn = struct.unpack("<II", body)
+            hl_state = st if st < 0x80000000 else st - 0x100000000
+            HL_REASONS = {
+                0: "OK", 1: "HL_R_ELF", 2: "HL_R_GATE_BOUNDS", 3: "HL_R_TABLE_BOUNDS",
+                4: "HL_R_GATE_FP", 5: "HL_R_PAGEMAP", 6: "HL_R_ROW5", 7: "HL_R_ROW26",
+                8: "HL_R_SLOT_VALUE", 9: "HL_R_PATCH_FAIL",
+            }
+            HLB_REASONS = {
+                0: "OK", 1: "HLB_R_ELF", 2: "HLB_R_GATE_FP", 3: "HLB_R_PAGEMAP",
+                4: "HLB_R_TABLE_BOUNDS", 5: "HLB_R_ROW6", 6: "HLB_R_SLOT_VALUE",
+                7: "HLB_R_PATCH_FAIL", 8: "HLB_R_RECT",
+            }
+            names = HLB_REASONS if hl_state in (2, -2) else HL_REASONS
+            item.update({"state": hl_state, "reason": rsn,
+                         "reason_name": names.get(rsn, f"UNK({rsn})")})
+        elif kind == 15 and size == 12:
+            ev, a, b = struct.unpack("<3I", body)
+            item.update({"ev": ev, "ev_name": PREF_EV_NAMES.get(ev, f"UNK({ev})"),
+                         "a": a, "b": b})
+        elif kind == 0x7500 and size == 20:
+            magic, sub, a, b, c = struct.unpack("<5I", body)
+            if sub == 54:
+                item.update({"tag": "MENU", "magic": magic, "seq": a,
+                             "row": (b >> 16) & 0xFFFF, "idx": b & 0xFFFF,
+                             "result_id": c,
+                             "result": MENU_RES_NAMES.get(c, f"UNK({c})")})
+            else:
+                item.update({"tag": "A1_EVENT", "magic": magic, "code": sub,
+                             "a": a, "b": b, "c": c})
         recs.append(item)
     return {"bytes": len(raw), "records": recs}
 

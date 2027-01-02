@@ -8,11 +8,11 @@ After completing installation and performing a battery-pull cold boot with the c
 
 ## 1. Native Camera Menu: `MENU → Setup → Extension`
 
-The plugin mounts an **`Extension`** group (`13 Extension`, right below `12 Setup Option`) inside Sony's native Setup tab. All **13 rows / 113 options** apply immediately and auto-save to dual-slot config files `A1EX5A.CFG / A1EX5B.CFG` on the card root (return to live view, release buttons, and wait a few seconds for the card write; upgrading from older versions migrates `A1EX2A/B.CFG` automatically):
+The plugin mounts an **`Extension`** group (`13 Extension`, right below `12 Setup Option`) inside Sony's native Setup tab. All **14 rows / 115 options** apply immediately and auto-save to dual-slot config files `A1EX5A.CFG / A1EX5B.CFG` on the card root (return to live view, release buttons, and wait a few seconds for the card write; upgrading from older versions migrates `A1EX2A/B.CFG` automatically):
 
 ![ILCE-1 4.00 Setup → Extension in QEMU (English)](../../images/menu-extension-en.png)
 
-*Early QEMU menu preview (V2.60 displays all 13 rows below in order).*
+*Early QEMU menu preview (V2.60 displays all 14 rows below in order).*
 
 | Row | Setting | Options | First-Boot Default | Notes |
 | :---: | :--- | :--- | :--- | :--- |
@@ -29,6 +29,7 @@ The plugin mounts an **`Extension`** group (`13 Extension`, right below `12 Setu
 | 11 | **BULB Seconds** | `00 s` .. `59 s` | **`00 s`** | At `00 min`, range is `02..59 s`; at `15 min`, fixed at `00 s` |
 | 12 | **Shutter Sound** | `Original` / `A1CLICK.WAV` / `A1CLICK2.WAV` / `A1CLICK3.WAV` / `A1CLICK4.WAV` | **`Original`** | Custom electronic shutter sound; place WAVs in the plugin card root |
 | 13 | **Loop in Group** | `Off` / `On` | **`On`** | Wraps first ↔ last when stepping through an expanded burst group in playback |
+| 14 | **Histogram Level** | `Off` / `On` | **`Off`** | Shows the stock digital level gauge on the histogram page, centred in both orientations |
 
 ---
 
@@ -169,7 +170,16 @@ With `MENU → Setup → Extension → Loop in Group` set to **`On`** (default),
 
 ---
 
-## 10. Movie Human / Animal / Bird Eye AF
+## 10. Histogram Page Digital Level (Default Off)
+
+Set `MENU → Setup → Extension → Histogram Level` (default **`Off`**) to **`On`** and the stock **digital level gauge** (the same dial as the dedicated Level page) also appears on the histogram page — centred in both landscape and portrait, with nothing else changed. Set it back to `Off` to restore stock behaviour immediately.
+
+- Only widget visibility changes; the live view, histogram and other overlays stay untouched. The switch auto-saves with `A1EX5A/B.CFG` (first-boot default off).
+- If the gauge does not appear after enabling it, check the `HL_STATE` record in `fetch-log`; on an unexpected `appFw.so` the patch fails closed and leaves stock behaviour intact.
+
+---
+
+## 11. Movie Human / Animal / Bird Eye AF
 
 Unlocks Sony's native Animal and Bird Eye AF pipeline in Movie mode without any extra menu:
 
@@ -178,7 +188,7 @@ Unlocks Sony's native Animal and Bird Eye AF pipeline in Movie mode without any 
 
 ---
 
-## 11. Daily Operation Notes
+## 12. Daily Operation Notes
 
 - **Normal Power Switch (Sleep / Wake)**: Supports Suspend-to-RAM automatically — no repeated battery pulls needed.
 - **USB Photo Transfer**: Connecting USB automatically pauses and yields cleanly; unplugging resumes automatically.

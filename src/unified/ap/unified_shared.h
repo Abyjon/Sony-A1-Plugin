@@ -136,6 +136,9 @@ u32  uprecap_get_win_ms(void);
 u32  uprecap_next_win_ms(u32 cur);
 void uprecap_on_menu_step_win(u64 now_ns);
 void uprecap_on_menu_toggle(u64 now_ns);
+void uprecap_log_hl(u32 state, u32 reason);
+void uprecap_log_pref(u32 ev, u32 a, u32 b);
+void unified_hl_kick(u64 appfw_base);
 int  uprecap_is_busy(void);
 int  uprecap_is_card_mode(void);
 

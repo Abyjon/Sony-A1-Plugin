@@ -4,6 +4,9 @@
 #define EXT_TIMER 13u
 #define EXT_MIN 14u
 #define EXT_SEC 15u
+#define EXT_HL 16u
+int hl_set_enabled(u32 on);
+u32 a1_hl_on=0;
 u32 a1_timer_on, a1_bulb_choice=900, a1_sound_choice, a1_loop_choice=1, a1_sound_menu_seq;
 #define EXT_R21 9u
 static u32 burst_choice=1u;extern int r30_allow(u32);extern int r30_request(u32);
@@ -13,6 +16,7 @@ u32 ext_trigger=2;
 __attribute__((used,noinline)) static u32 settings_get(u32 k){
  switch(k){
  case EXT_TIMER:return a1_timer_on;
+ case EXT_HL:return a1_hl_on;
  case EXT_MIN:return a1_bulb_choice/60;
  case EXT_SEC:return a1_bulb_choice%60;
  case EXT_BULB:return a1_bulb_choice;
@@ -38,6 +42,7 @@ __attribute__((used,noinline)) static int settings_allowed(u32 k,u32 v){
     return v<60 && (m || v>=2) && (m<15 || !v);
  }
  if(k==EXT_CLICK)return v<=4;
+ if(k==EXT_HL)return v<=1u;
  if(k==EXT_TIMER||k==EXT_LOOP)return v<=1;
  if(k==EXT_R21)return v==1u || (!v && r30_allow(0));
  if(k==EXT_TRIGGER)return v<=2u;
@@ -57,6 +62,7 @@ __attribute__((used,noinline)) static int settings_set(u32 k,u32 v,u32 subj,uint
  if(!settings_allowed(k,v))return 0;
  if(settings_get(k)==v)return 1;
  switch(k){
+ case EXT_HL:if(!hl_set_enabled(v))return 0;a1_hl_on=v;break;
  case EXT_TIMER:a1_timer_on=v;break;
  case EXT_MIN:{
     u32 s=60*v+a1_bulb_choice%60;

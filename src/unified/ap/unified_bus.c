@@ -1383,6 +1383,7 @@ static int umenu_item_selectable(u32 idx) {
 
 #include "settings_impl.h"
 #include "native_menu_bridge.h"
+#include "hist_level_patch.h"
 #include "language.inc"
 
 /* Lock-free snapshot + owner-thread command channel bridging Sony's AppFw UI thread
@@ -1392,7 +1393,7 @@ static volatile u32 g_nr_snap_row_en = 0x3Fu;
 static volatile u64 g_nr_snap_opt_en = 0x007FFFFFu;
 static const    u32 g_nr_speed_vals[2] = { 0u, 2u }; /* 0=标准(192), 1=高精度(256); 极速(1) removed */
 static const    u32 g_nr_row_key[NR_ROWS] = {
-    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21, EXT_MIN, EXT_CLICK, EXT_LOOP, EXT_TIMER, EXT_SEC
+    V2_DURATION, V2_AI, V2_SUBJECT, V2_SPEED, V2_RT, V2_FTDMF, EXT_TRIGGER, EXT_R21, EXT_MIN, EXT_CLICK, EXT_LOOP, EXT_TIMER, EXT_SEC, EXT_HL
 };
 #include "preferences.inc"
 static volatile u32 g_nr_ui_lock     = 0u;
@@ -1403,6 +1404,9 @@ static volatile u32 g_nr_ack_seq     = 0u;
 static volatile u32 g_nr_ack_ok      = 0u;
 static volatile u32 g_nr_owner_alive = 0u;
 static i32          g_nr_install_st  = 0;
+/* Last time the owner accepted a menu command; SD persistence stays quiet
+ * for 3 s afterwards so card I/O never blocks the menu acknowledgement. */
+static volatile u64 g_nr_last_menu_ns = 0ull;
 
 static void nr_v2_refresh_snapshot(void) {
     u32 d_idx = duration_index(uprecap_get_enabled(), uprecap_get_win_ms());
@@ -1419,7 +1423,7 @@ static void nr_v2_refresh_snapshot(void) {
     u32 rmask  = 1u | (has_ai << 1) | (ai_on ? 0x1Cu : 0u) | (1u << 5);
     REL(g_nr_snap_idx[7],burst_choice);
     for(u32 r=8;r<NR_ROWS;r++)REL(g_nr_snap_idx[r],settings_get(g_nr_row_key[r]));
-    rmask|=127u<<6;
+    rmask|=(127u<<6)|(1u<<13);
     REL(g_nr_snap_row_en, rmask);
 
     u64 omask = 0u;
@@ -1468,7 +1472,7 @@ static int nr_v2_ui_set_idx(u32 row, u32 idx) {
     a1_menu_log(seq,row,idx,0);
     REL(g_nr_cmd_seq, seq);
     int ok = 0,acked=0;
-    for (u32 w = 0u; w < 150u; ++w) {
+    for (u32 w = 0u; w < 1000u; ++w) {
         if (ACQ(g_nr_ack_seq) == seq) {
             acked=1;ok = ACQ(g_nr_ack_ok) ? 1 : 0;
             break;
@@ -1515,9 +1519,11 @@ static void nr_v2_owner_tick(u32 cur_subj, u64 now_ns, int test_mode) {
                                                   &g_v2_nr_ops);
         if (rc != 0) g_nr_install_st = rc;
     }
+    if (!test_mode && g_hud_appfw_base) hl_owner_tick((uintptr_t)g_hud_appfw_base);
     ufl23_owner_tick(now_ns, g_nr_install_st, test_mode);
     u32 req = ACQ(g_nr_cmd_seq);
     if (req != g_nr_ack_seq) {
+        __atomic_store_n(&g_nr_last_menu_ns, now_ns, __ATOMIC_RELEASE);
         u32 row = g_nr_cmd_row;
         u32 idx = g_nr_cmd_val;
         if (!test_mode) uai_probe_card_now();
@@ -1544,6 +1550,26 @@ __attribute__((visibility("default"))) u32 unified_test_native_menu_state(void) 
            (__atomic_load_n(&g_nr_str_hits, __ATOMIC_RELAXED) & 0x7FFFu);
 }
 
+/* Early one-shot kick from ap_core_init (constructor thread, before the monitor
+ * thread starts): applies the LCD level-table swap as early as possible so even
+ * a UI that precomputes visibility at startup sees the patched table. */
+void unified_hl_kick(u64 appfw_base) {
+    if (appfw_base) hl_owner_tick((uintptr_t)appfw_base);
+}
+
+/* 1 = both visibility families active, -1 = at least one failed closed, 0 = idle. */
+__attribute__((visibility("default"))) int unified_test_hist_level_state(void) {
+    i32 a = __atomic_load_n(&g_hl_state, __ATOMIC_ACQUIRE);
+    i32 b = __atomic_load_n(&g_hlb_state, __ATOMIC_ACQUIRE);
+    if (a < 0 || b < 0) return -1;
+    return (a == 1 && b == 1) ? 1 : 0;
+}
+
+__attribute__((visibility("default"))) int unified_test_hist_level_reason(void) {
+    i32 b = __atomic_load_n(&g_hlb_reason, __ATOMIC_ACQUIRE);
+    return (int)(b ? b : __atomic_load_n(&g_hl_reason, __ATOMIC_ACQUIRE));
+}
+
 __attribute__((visibility("default"))) int unified_test_native_menu_try_install(u64 appfw_base, u64 libobj_base) {
     nr_v2_refresh_snapshot();
     return a1_native_menu_try_install_bases((uintptr_t)appfw_base, (uintptr_t)libobj_base, &g_v2_nr_ops);
@@ -1568,7 +1594,9 @@ __attribute__((visibility("default"))) u32 unified_test_native_menu_read_snap(u3
 void umenu_poll(int s1, int s2, int c_key, int live_view, int shooting_now,
                 u32 cur_subj, u64 now_ns, int test_mode) {
     nr_v2_owner_tick(cur_subj, now_ns, test_mode);
-    if(!test_mode && g_nr_install_st>0 && live_view && !c_key && !s1 && !s2 && !shooting_now && !uprecap_is_busy()){
+    u64 last_menu = __atomic_load_n(&g_nr_last_menu_ns, __ATOMIC_ACQUIRE);
+    if(!test_mode && g_nr_install_st>0 && live_view && !c_key && !s1 && !s2 && !shooting_now && !uprecap_is_busy() &&
+       (!last_menu || now_ns < last_menu || now_ns - last_menu >= 3000000000ull)){
         pref_idle(cur_subj,now_ns);
     }
     if (g_hb.toast_on && (!live_view || now_ns >= g_toast_expire_ns))

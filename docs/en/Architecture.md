@@ -8,7 +8,7 @@ This project uses a **3-layer decoupled architecture** that minimizes persistent
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  Layer 3 · Memory Card All-in-One Plugin (A1PLUGIN.SO 712 KB, RAM)      │
 │    • AP (AArch64 / im.elf): Pre-Capture state machine (3-way trigger +  │
-│      34-language HUD banner), native menu GOT bridge (13 rows saved to  │
+│      34-language HUD banner), native menu GOT bridge (14 rows saved to  │
 │      A1EX5A/B.CFG), NEON multi-model AI & rotation, Spot/Zone 2x L0     │
 │      ROI, RT Assist, FL2/FL3 34-language UI/Fn/playback & dual Bank 2   │
 │      icon views, R21 all-format 3rd-party burst, BULB timer (2–900 s),  │
@@ -84,6 +84,6 @@ Sony α1 pairs an **AP (Cortex-A35 Linux, AArch64)** with a **CP (Cortex-A9 RTOS
   - **`CP Page 3` (`0x00114000..0x00117FFF`, `1,156 B`)**: Native `FL2` / `FL3` Creative Look color & EXIF engine (34 languages, dual landscape/portrait Bank 2 read-only icon views, wake recovery, and dual-slot `A1FL23A/B.CFG` persistence; zero `/usr` writes).
   - **`CP Page 4` (`0x00118000` + control block `0x00119000`, `4,096 B`)**: R21 3rd-party lens burst unlock engine (contributed by [@bblabu123](https://github.com/bblabu123), preserving real lens protocol and hardware deadlines, expanded to all 5 still formats with wake recovery).
 - **AP-side additions**: In-camera 2–900 s BULB timer, 4-slot custom electronic shutter sound (full single-shot playback, ~31 ms burst attack, 20/30 fps trailing tail attempt, plugin-card-first lookup), and burst-group playback loop.
-- **RAM-only Native Menu GOT Bridge**: After read-only dictionary and instruction-fingerprint verification, redirects GOT pointers to embed the 13-row / 113-option `Extension` menu inside Sony's native `Setup` tree (zero `.text` / `.uxc` writes; auto-persists to `A1EX5A/B.CFG`; cold-booting without the card restores stock menus automatically).
+- **RAM-only Native Menu GOT Bridge**: After read-only dictionary and instruction-fingerprint verification, redirects GOT pointers to embed the 14-row / 115-option `Extension` menu inside Sony's native `Setup` tree (zero `.text` / `.uxc` writes; auto-persists to `A1EX5A/B.CFG`; cold-booting without the card restores stock menus automatically).
 - **Suspend-to-RAM & USB Yield**: Hooks power-off and USB connection events to cleanly unhook and zero all CP pages in reverse order before suspend, then automatically reinstalls and restores state on wake or USB unplug.
 - **Movie Eye AF**: Keeps Sony's native Human/Animal/Bird subject-detection state synchronized in RAM across Movie standby, recording, and sleep/wake cycles.

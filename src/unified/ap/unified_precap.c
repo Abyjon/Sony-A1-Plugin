@@ -576,6 +576,8 @@ enum {
     REC_DONE           = 11u,
     REC_HUD_EVENT      = 12u,
     REC_CANCEL_DIAG    = 13u,
+    REC_HL_STATE       = 14u,
+    REC_PREF_STATE     = 15u,
 
     TERM_POWER_OFF     = 1u,
     TERM_SUSPEND       = 2u,
@@ -809,6 +811,27 @@ static void flush_log(void) {
     write_file_all("/tmp_wbshd/a1-cp-precap-log.tmp", g_log, g_log_len);
     sc6(SYS_renameat, AT_FDCWD, (i64)"/tmp_wbshd/a1-cp-precap-log.tmp",
         AT_FDCWD, (i64)"/tmp_wbshd/a1-cp-precap-log.bin", 0, 0);
+}
+
+/* One-shot diagnostic for the native Histogram+Level patch (unified_bus.c owner
+ * tick, same monitor thread): records final state (1=active, 0xFFFFFFFF=fail)
+ * and the failing step so `fetch-log` shows why the patch did or did not apply. */
+void uprecap_log_hl(u32 state, u32 reason) {
+    struct { u32 state; u32 reason; } rec = { state, reason };
+    lock_acq();
+    log_append(REC_HL_STATE, &rec, (u32)sizeof(rec));
+    flush_log();
+    lock_rel();
+}
+
+/* Persistence diagnostics (preferences.inc, monitor thread): ev 1=io_err,
+ * 2=blocked, 3=gen_resync, 4=write_err, 5=write_ok, 6=load. */
+void uprecap_log_pref(u32 ev, u32 a, u32 b) {
+    struct { u32 ev; u32 a; u32 b; } rec = { ev, a, b };
+    lock_acq();
+    log_append(REC_PREF_STATE, &rec, (u32)sizeof(rec));
+    flush_log();
+    lock_rel();
 }
 
 /* P0-1: Resident-side pure read-only 21,376 B CP status snapshot writer.
@@ -3063,6 +3086,7 @@ static int ap_core_init(u64 appfw_base, u64 libobj_base, u32 init_win_ms, int te
     g_env.find_seq           = (find_seq_fn)(appfw_base + APPFW_FIND_SEQ_RVA);
     g_env.adf_sys_set_path   = (adf_set_path_fn)(appfw_base + APPFW_ADF_SET_PATH_RVA);
     (void)resolve_optional_hud();
+    if (!test_mode) unified_hl_kick(appfw_base);
     if (!test_mode) try_bind_mpr_capid_optional();
 
     if (resolve_infra_keys() != 0) { log_err(103u, 0); return -3; }
