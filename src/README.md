@@ -28,7 +28,7 @@ src/
 │   └── ap_precap_live.c         # 纯预拍 + 视频眼部 AF 独立版参考源码（V1.69）
 ├── unified/                     # 第 3 层（V2.60 整合插件完整可编译源码）
 │   ├── build.py                 # 一键全量源码构建脚本（纯 Python 标准库 + Zig，零专有固件依赖）
-│   ├── ap/                      # AArch64 整合主控与全部推理/菜单/FL23/预拍/B门/快门声/循环回放源码
+│   ├── ap/                      # AArch64 整合主控与全部推理/菜单/FL23/预拍/B门/快门声/循环回放/可选 PTP Turbo 源码
 │   ├── cp_precap_awb/           # CP Page 0 扩展：首保留帧 AWB 修正（awb.S）与 B 门快门桩（shutter.S）
 │   ├── cp_ai_p1/                # CP Page 1 (0x0010B000)：AI 候选注入与实时跟踪联动引擎
 │   ├── cp_h10/                  # CP Page 2 (0x00113000)：H10 重锚 + 全时 DMF + AF-ON/自拍桩（focus.S）
@@ -49,6 +49,8 @@ src/
 python src/unified/build.py
 # 如 zig 不在 PATH，可显式指定路径：
 # python src/unified/build.py --zig /path/to/zig
+# 构建不含可选 PC Remote USB Turbo AF (0x92F0/0x92F1) 的纯原版 V2.60（详见 docs/PTP-Turbo-Bridge.md）：
+# python src/unified/build.py --no-ptp-turbo
 ```
 
 脚本会自动完成以下全部流程并输出至 `src/unified/build/`：

@@ -4,6 +4,9 @@
 #define EXT_TIMER 13u
 #define EXT_MIN 14u
 #define EXT_SEC 15u
+#if ENABLE_PTP_TURBO
+#define EXT_PTP_TURBO 16u
+#endif
 u32 a1_timer_on, a1_bulb_choice=900, a1_sound_choice, a1_loop_choice=1, a1_sound_menu_seq;
 #define EXT_R21 9u
 static u32 burst_choice=1u;extern int r30_allow(u32);extern int r30_request(u32);
@@ -27,6 +30,9 @@ __attribute__((used,noinline)) static u32 settings_get(u32 k){
  case V2_RT:return uai_get_rt_enabled();
  case V2_INTERP:return uai_get_interp();
  case V2_FTDMF:return uai_get_ftdmf_enabled();
+#if ENABLE_PTP_TURBO
+ case EXT_PTP_TURBO:return uptp_get_enabled();
+#endif
  default:return ~0u;
  }
 }
@@ -39,6 +45,9 @@ __attribute__((used,noinline)) static int settings_allowed(u32 k,u32 v){
  }
  if(k==EXT_CLICK)return v<=4;
  if(k==EXT_TIMER||k==EXT_LOOP)return v<=1;
+#if ENABLE_PTP_TURBO
+ if(k==EXT_PTP_TURBO)return v<=1u;
+#endif
  if(k==EXT_R21)return v==1u || (!v && r30_allow(0));
  if(k==EXT_TRIGGER)return v<=2u;
  if(k==V2_DURATION){
@@ -76,6 +85,9 @@ __attribute__((used,noinline)) static int settings_set(u32 k,u32 v,u32 subj,uint
  case V2_RT:uai_on_menu_toggle_rt(now);break;
  case V2_INTERP:uai_toggle_interp();break;
  case V2_FTDMF:uai_set_ftdmf_enabled(v);break;
+#if ENABLE_PTP_TURBO
+ case EXT_PTP_TURBO:uptp_set_enabled(v);break;
+#endif
  default:return 0;
  }
  return settings_get(k)==v;
